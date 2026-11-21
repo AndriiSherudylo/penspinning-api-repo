@@ -79,3 +79,15 @@
 [User 18]: ще раз
 
 [Assistant]: Повторно оновив [ADR 0002](D:/KPI/3_course/1_semester/Node/penspinning-api/docs/adr/0002-nestjs.md): залишив порівняння лише NestJS і Fastify, уточнив проблему та переваги й мінуси обох варіантів і не додав блок Solution.
+
+[User 19]: допиши правило: редагування файлів має бути відповідно стандартів. наприклад adr
+
+[Assistant]: Додав до [AGENTS.md](D:/KPI/3_course/1_semester/Node/penspinning-api/AGENTS.md) правило перевіряти стандарти в standards/ перед створенням або редагуванням файлів і дотримуватися їх. Для ADR окремо вказано відповідність MADR зі стандарту dr-standard.md.
+
+[User 20]: порівняй node з 1 аналогом
+
+[Assistant]: Оформив [ADR 0002](D:/KPI/3_course/1_semester/Node/penspinning-api/docs/adr/0002-nodejs.md) за стандартом MADR: порівняв Node.js з одним аналогом — Deno, описав плюси й мінуси та додав Solution і Consequences згідно зі стандартом.
+
+[User 21]: при виборі середовища ще нічого не відомо. ні фреймворки, ні мову, ні пакети тощо. просто варто порівняти технології та їх можливості без пунктів #Solution та #Consequences
+
+[Assistant]: Переробив [ADR 0002](D:/KPI/3_course/1_semester/Node/penspinning-api/docs/adr/0002-nodejs.md) як нейтральне порівняння можливостей Node.js і Deno: прибрав припущення про стек конкретного проєкту, а також розділи Solution і Consequences.
