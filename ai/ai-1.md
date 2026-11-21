@@ -91,3 +91,7 @@
 [User 21]: при виборі середовища ще нічого не відомо. ні фреймворки, ні мову, ні пакети тощо. просто варто порівняти технології та їх можливості без пунктів #Solution та #Consequences
 
 [Assistant]: Переробив [ADR 0002](D:/KPI/3_course/1_semester/Node/penspinning-api/docs/adr/0002-nodejs.md) як нейтральне порівняння можливостей Node.js і Deno: прибрав припущення про стек конкретного проєкту, а також розділи Solution і Consequences.
+
+[User 22]: порівняй nest fastify та express без рішення
+
+[Assistant]: Оновив [ADR 0003](D:/KPI/3_course/1_semester/Node/penspinning-api/docs/adr/0003-nestjs.md): порівняв NestJS, Fastify та Express за архітектурою, можливостями, екосистемою та компромісами, без вибору одного з варіантів.
