@@ -68,3 +68,14 @@
 [User 15]: коротко допиши стандарт Conventional Commits
 
 [Assistant]: Доповнив [definition-of-done.md](D:/KPI/3_course/1_semester/Node/penspinning-api/standards/definition-of-done.md) короткими правилами формату, типів комітів, опису та позначення несумісних змін.
+
+[User 16]: порівняй nest з аналогами
+
+[Assistant]: Доповнив [ADR 0002](D:/KPI/3_course/1_semester/Node/penspinning-api/docs/adr/0002-nestjs.md) порівнянням NestJS із Express.js, Fastify і Koa.js. У документі описані плюси й мінуси кожного варіанту, фактори для модульного моноліту та мотивацію вибору NestJS.
+
+[User 17]: порівняй тільки fastify та nest та не пиши solution
+
+[Assistant]: Залишив у [ADR 0002](D:/KPI/3_course/1_semester/Node/penspinning-api/docs/adr/0002-nestjs.md) порівняння тільки NestJS і Fastify та видалив блоки Solution і Consequences.
+[User 18]: ще раз
+
+[Assistant]: Повторно оновив [ADR 0002](D:/KPI/3_course/1_semester/Node/penspinning-api/docs/adr/0002-nestjs.md): залишив порівняння лише NestJS і Fastify, уточнив проблему та переваги й мінуси обох варіантів і не додав блок Solution.
