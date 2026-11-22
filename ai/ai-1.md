@@ -160,3 +160,11 @@ refactor: use type imports for better clarity in app.controller and app.controll
 refactor: adjust e2e test imports to use type imports for consistency
 
 [Assistant]: Створив три окремі коміти з наданими повідомленнями: перший для міграції на Biome та залежностей/скриптів, другий для type imports у контролері й unit-тесті, третій для type imports в e2e-тесті.
+
+[User 32]: допиши правило "додавати Co-authored-by trailer, якщо коміт зроблений з AI"
+
+[Assistant]: Додав до [AGENTS.md](D:/KPI/3_course/1_semester/Node/penspinning-api/AGENTS.md) правило додавати в кінець AI-створених комітів трейлер `Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>`.
+
+[User 33]: напиши це правило в DoD
+
+[Assistant]: Додав до [definition-of-done.md](D:/KPI/3_course/1_semester/Node/penspinning-api/standards/definition-of-done.md) вимогу додавати `Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>` наприкінці повідомлення AI-створеного коміту.
