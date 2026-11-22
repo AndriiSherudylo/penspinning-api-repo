@@ -168,3 +168,11 @@ refactor: adjust e2e test imports to use type imports for consistency
 [User 33]: напиши це правило в DoD
 
 [Assistant]: Додав до [definition-of-done.md](D:/KPI/3_course/1_semester/Node/penspinning-api/standards/definition-of-done.md) вимогу додавати `Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>` наприкінці повідомлення AI-створеного коміту.
+
+[User 34]: як налаштувати git-hook
+
+[Assistant]: Для цього проєкту найпростіше використати Husky: `npm install --save-dev husky`, потім `npx husky init`, після чого замінити вміст `.husky/pre-commit` на `npm run check`. У [package.json](D:/KPI/3_course/1_semester/Node/penspinning-api/package.json) цей скрипт запускає typecheck і Biome. За бажанням додай `npm run format:check`, щоб перевіряти форматування `src/` і `test/`. Husky зберігає налаштування в репозиторії для команди; CI-перевірки все одно слід залишити, бо hook можна обійти через `--no-verify`.
+
+[User 35]: зроби це
+
+[Assistant]: Налаштував Husky: додав його як dev-залежність, `prepare` запускає Husky, а Git використовує `.husky/_` як каталог хуків. У [.husky/pre-commit](D:/KPI/3_course/1_semester/Node/penspinning-api/.husky/pre-commit) налаштовано `npm run check` і `npm run format:check`. Обидві перевірки пройшли.
