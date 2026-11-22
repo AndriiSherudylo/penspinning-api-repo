@@ -107,3 +107,7 @@
 [User 25]: залиш текст, але форматування має бути Плюси: - ;- ;- . Мінуси: - ;- ; -.
 
 [Assistant]: Зберіг зміст і переформатував плюси та мінуси в [ADR 0004](D:/KPI/3_course/1_semester/Node/penspinning-api/docs/adr/0004-tsc.md) у вигляді окремих рядків із пунктами, розділеними крапкою з комою.
+
+[User 26]: створи файл 5 де буде вибір лінтера та форматера
+
+[Assistant]: Створив [ADR 0005](D:/KPI/3_course/1_semester/Node/penspinning-api/docs/adr/0005-linter-formatter.md) за структурою MADR. Порівняв Oxlint із Prettier, ESLint із Prettier та Biome й зафіксував вибір наявного в проєкті набору Oxlint + Prettier.
