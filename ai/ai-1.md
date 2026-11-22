@@ -111,3 +111,52 @@
 [User 26]: створи файл 5 де буде вибір лінтера та форматера
 
 [Assistant]: Створив [ADR 0005](D:/KPI/3_course/1_semester/Node/penspinning-api/docs/adr/0005-linter-formatter.md) за структурою MADR. Порівняв Oxlint із Prettier, ESLint із Prettier та Biome й зафіксував вибір наявного в проєкті набору Oxlint + Prettier.
+
+[User 27]: Виконай міграцію з Oxlint та Prettier на Biome у проєкті `penspinning-api` (Node.js, TypeScript, NestJS) відповідно до ADR 0004 та ADR 0005:
+
+1. Встанови `@biomejs/biome` як dev-залежність із фіксацією точної версії (`--save-exact`) та видали `oxlint` і `prettier` із `devDependencies` / `dependencies` (якщо вони є прямими залежностями проєкту).
+2. Ініціалізуй конфігурацію `biome.json` (`npx @biomejs/biome init`) та адаптуй її під TypeScript/NestJS проєкт.
+3. Видали старі конфіги та ігнор-файли виключно для Prettier і Oxlint (наприклад, `.prettierrc*`, `.prettierignore`, `.oxlintrc.json`), якщо вони не потрібні іншим інструментам.
+4. Онови `package.json`:
+   - прибери або заміни старі скрипти лінтингу/форматування (зокрема `oxlint --type-aware` і Prettier);
+   - додай зручні скрипти для локальної роботи, Git-хуків та CI:
+     - `"typecheck": "tsc --noEmit"` (узгоджено з ADR 0004);
+     - `"lint": "biome check src"`.
+5. Перевір налаштування редактора (наприклад, `.vscode/settings.json`), якщо там жорстко вказано Prettier або Oxlint як форматер/лінтер за замовчуванням для TypeScript.
+6. Запусти перевірки `npm run typecheck` і `npm run lint` та покажи підсумок змін (які файли змінено, видалено або створено) і чи залишилися якісь згадки про `oxlint` / `prettier`.
+
+[Assistant]: Виконав міграцію на Biome:
+- Встановив `@biomejs/biome` точної версії `2.6.8`; видалив прямі залежності Oxlint, oxlint-tsgolint і Prettier та оновив lock-файл.
+- Ініціалізував і налаштував [biome.json](D:/KPI/3_course/1_semester/Node/penspinning-api/biome.json), зберігши стиль форматування та правило для необроблених Promise.
+- Додав скрипти `typecheck`, `lint`, `format`, `format:check` і `check`; прибрав `.oxlintrc.json` і `.prettierrc`. Налаштувань `.vscode` у проєкті немає.
+- Оновив ADR 0004 та ADR 0005 і відформатував TypeScript-файли.
+- Перевірки успішні: `npm run typecheck`, `npm run lint` і `npm run format:check`.
+- Згадок Oxlint у конфігурації та залежностях більше немає. Prettier лишився в lock-файлі лише як необов'язковий peer dependency `@nestjs/schematics`, а також у попередній історії/описі варіантів ADR.
+- `npm install` повідомив про 5 вразливостей залежностей (2 low, 1 moderate, 2 high); у межах міграції їх не виправляв.
+
+[User 28]: поверни вміст файлу до попереднього
+
+[Assistant]: Повернув у [ADR 0004](D:/KPI/3_course/1_semester/Node/penspinning-api/docs/adr/0004-tsc.md) попередній текст розділу Consequences, не змінюючи інші його розділи.
+
+[User 29]: розкажи детально про 5 вразливостей залежностей
+
+[Assistant]: За актуальним `npm audit` це 5 вразливих записів пакетів (2 low, 1 moderate, 2 high), а не лише 5 окремих advisory-повідомлень. Усі вони приходять через dev-залежність `@nestjs/mau@0.2.9`: `inquirer@8.2.6` → `external-editor@3.1.0` → `tmp@0.0.33`, а також `undici@6.20.1`.
+
+- `@nestjs/mau` — direct dev dependency, aggregate severity moderate через вразливі транзитивні залежності.
+- `inquirer` і `external-editor` — транзитивні записи рівня low у тому самому ланцюгу.
+- `tmp@0.0.33` — high: advisory про path traversal при неналежно оброблених префіксах/суфіксах та окрема проблема запису у тимчасові файли/каталоги через symlink: [GHSA-ph9p-34f9-6g65](https://github.com/advisories/GHSA-ph9p-34f9-6g65), [GHSA-52f5-9888-hmc6](https://github.com/advisories/GHSA-52f5-9888-hmc6).
+- `undici@6.20.1` — high через набір advisory: DoS/вичерпання пам'яті, WebSocket, HTTP request/response smuggling, ін'єкції заголовків/cookie та TLS-перевірку. Приклади: [GHSA-g9mf-h72j-4rw9](https://github.com/advisories/GHSA-g9mf-h72j-4rw9), [GHSA-2mjp-6q6p-2qxm](https://github.com/advisories/GHSA-2mjp-6q6p-2qxm), [GHSA-2m5v-pch6-74hx](https://github.com/advisories/GHSA-2m5v-pch6-74hx).
+
+Оскільки весь ланцюг належить до dev tooling, це не означає автоматичну вразливість API під час production-запуску; фактичний ризик залежить від використання `@nestjs/mau` та доступу до вразливих шляхів. `npm audit --omit=dev` повернув 0 вразливостей. `npm audit fix --force` пропонує змінити `@nestjs/mau` на `0.0.6` із major-зміною; я цього не застосовував.
+
+[User 30]: видали залежність
+
+[Assistant]: Видалив `@nestjs/mau` із devDependencies та lock-файлу. `npm audit` тепер знаходить 0 вразливостей; перевірки `npm run typecheck` і `npm run lint` проходять.
+
+[User 31]: зроби 3 окремих коміти: refactor: update package.json scripts and dependencies; switch to biome for linting and formatting
+
+refactor: use type imports for better clarity in app.controller and app.controller.spec
+
+refactor: adjust e2e test imports to use type imports for consistency
+
+[Assistant]: Створив три окремі коміти з наданими повідомленнями: перший для міграції на Biome та залежностей/скриптів, другий для type imports у контролері й unit-тесті, третій для type imports в e2e-тесті.
