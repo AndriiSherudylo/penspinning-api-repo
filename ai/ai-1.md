@@ -233,3 +233,15 @@ refactor: adjust e2e test imports to use type imports for consistency
 [User 47]: зроби коміт всіх файлів
 
 [Assistant]: Створив один коміт з усіма поточними змінами та новими файлами.
+
+[User 48]: відповідно до adr заповни файл architecture
+
+[Assistant]: Заповнив [ARCHITECTURE.md](D:/KPI/3_course/1_semester/Node/penspinning-api/docs/ARCHITECTURE.md) на основі ADR 0001, 0003 і 0006: описав модульний моноліт в одному репозиторії, вертикальну організацію коду, межі NestJS-модулів, потік HTTP-запиту та поточний стан scaffold-застосунку.
+
+[User 49]: створи adr 7 де порівняй SQLite, MSSQL, PostgreSQL.
+
+[Assistant]: Створив [ADR 0007](D:/KPI/3_course/1_semester/Node/penspinning-api/docs/adr/0007-database.md) за стандартом: порівняв SQLite, Microsoft SQL Server і PostgreSQL за розгортанням, конкурентністю, адмініструванням та екосистемою. Розділи `Solution` і `Consequences` залишив без наповнення.
+
+[User 50]: актуалізуй архітектуру і зроби коміт
+
+[Assistant]: Актуалізував [ARCHITECTURE.md](D:/KPI/3_course/1_semester/Node/penspinning-api/docs/ARCHITECTURE.md) за актуальним ADR 0007: зазначив SQLite як початкове сховище, MSSQL як ціль майбутньої сумісної міграції, PostgreSQL як не обраний варіант і додав межі доступу до даних. Тепер закомічу ці зміни.
