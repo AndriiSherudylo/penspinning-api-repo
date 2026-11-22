@@ -95,3 +95,15 @@
 [User 22]: порівняй nest fastify та express без рішення
 
 [Assistant]: Оновив [ADR 0003](D:/KPI/3_course/1_semester/Node/penspinning-api/docs/adr/0003-nestjs.md): порівняв NestJS, Fastify та Express за архітектурою, можливостями, екосистемою та компромісами, без вибору одного з варіантів.
+
+[User 23]: створи файл adr 4 "tsc" де буде тільки один аналіз "tsc --noEmit" без аналогів. також без вибору
+
+[Assistant]: Створив [ADR 0004](D:/KPI/3_course/1_semester/Node/penspinning-api/docs/adr/0004-tsc.md) з одним аналізом `tsc --noEmit`, без аналогів і без вибору рішення.
+
+[User 24]: файл має бути за стандартом adr
+
+[Assistant]: Переробив [ADR 0004](D:/KPI/3_course/1_semester/Node/penspinning-api/docs/adr/0004-tsc.md) відповідно до розділів зі стандарту MADR: Problem statement, Description, Proposed solutions, Solution і Consequences. Залишив один аналіз `tsc --noEmit`, не додавав аналогів, а в Solution зазначив, що рішення не обирається.
+
+[User 25]: залиш текст, але форматування має бути Плюси: - ;- ;- . Мінуси: - ;- ; -.
+
+[Assistant]: Зберіг зміст і переформатував плюси та мінуси в [ADR 0004](D:/KPI/3_course/1_semester/Node/penspinning-api/docs/adr/0004-tsc.md) у вигляді окремих рядків із пунктами, розділеними крапкою з комою.
