@@ -305,3 +305,11 @@ refactor: adjust e2e test imports to use type imports for consistency
 [User clarification]: fix_source
 
 [Assistant]: За дозволом користувача виправив зауваження Biome; `npm run check` і `npm run format:check` проходять. Створив коміт `e68d04b` (`ci: run smoke test and build before push`) із pre-push hook, оновленням DoD та історією. Інші зміни README залишив поза комітом.
+
+[User 62]: ще раз оціни виконання завдання
+
+[Assistant]: Повторна оцінка: завдання переважно виконано. Ідея описана в кореневому README; пакети, TypeScript, Biome, npm-скрипти та архітектурний напрям налаштовані. Pre-commit перевіряє типи, lint і форматування; pre-push запускає e2e smoke-тест та збірку. Стандарти MADR, spec і DoD є в `standards/`, а DoD містить перелік перевірок. Два помітні недоліки: `docs/spec.md` поки містить лише заголовок, без предметної області та критеріїв приймання; посилання у кореневому README ведуть до `./architecture.md`, `./spec.md` і `./adr/...`, хоча файли лежать у `docs/`, тому їхні цілі треба виправити на `./docs/...`. Висновок: базові вимоги виконані, але специфікацію та посилання README слід завершити. Smoke-тест зараз перевіряє лише `GET /` для scaffold API.
+
+[User 63]: Виправ посилання в README на документацію
+
+[Assistant]: Виправив шляхи до архітектури, специфікації та всіх ADR у кореневому README на `./docs/...`. Перевірив скриптом, що всі 9 цілей посилань існують.

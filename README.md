@@ -57,12 +57,12 @@ Production-запуск виконуйте після `npm run build`.
 
 ## Документація
 
-- [Архітектура застосунку](./architecture.md)
-- [Технічна специфікація](./spec.md)
-- [ADR 0001: Моноліт](./adr/0001-monolith.md)
-- [ADR 0002: Node.js](./adr/0002-nodejs.md)
-- [ADR 0003: NestJS, Fastify та Express](./adr/0003-nestjs.md)
-- [ADR 0004: Перевірка типів TypeScript](./adr/0004-tsc.md)
-- [ADR 0005: Лінтер і форматер](./adr/0005-linter-formatter.md)
-- [ADR 0006: Організація коду](./adr/0006-code-organization.md)
-- [ADR 0007: Системи керування базами даних](./adr/0007-database.md)
+- [Архітектура застосунку](./docs/architecture.md)
+- [Технічна специфікація](./docs/spec.md)
+- [ADR 0001: Моноліт](./docs/adr/0001-monolith.md)
+- [ADR 0002: Node.js](./docs/adr/0002-nodejs.md)
+- [ADR 0003: NestJS, Fastify та Express](./docs/adr/0003-nestjs.md)
+- [ADR 0004: Перевірка типів TypeScript](./docs/adr/0004-tsc.md)
+- [ADR 0005: Лінтер і форматер](./docs/adr/0005-linter-formatter.md)
+- [ADR 0006: Організація коду](./docs/adr/0006-code-organization.md)
+- [ADR 0007: Системи керування базами даних](./docs/adr/0007-database.md)
