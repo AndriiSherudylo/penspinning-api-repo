@@ -304,4 +304,4 @@ refactor: adjust e2e test imports to use type imports for consistency
 
 [User clarification]: fix_source
 
-[Assistant]: За дозволом користувача повернув type-only імпорт у `app.controller.ts` і виправив завершальний перенос рядка в `app.service.ts`. `npm run check` і `npm run format:check` проходять. Тепер повторюю коміт, включаючи лише hook, DoD, історію та потрібне форматування `app.service.ts`.
+[Assistant]: За дозволом користувача виправив зауваження Biome; `npm run check` і `npm run format:check` проходять. Створив коміт `e68d04b` (`ci: run smoke test and build before push`) із pre-push hook, оновленням DoD та історією. Інші зміни README залишив поза комітом.
