@@ -317,3 +317,11 @@ refactor: adjust e2e test imports to use type imports for consistency
 [User 64]: реалізуй файлову структуру проєкту `penspinning-api` за специфікацією `spec.md`
 
 [Assistant]: Створив каркас модулів `users`, `tricks`, `combos`, `combo-generator` і технічного `common` з контролерами, сервісами, сутностями та контрактами репозиторіїв; зареєстрував їх у `AppModule` з ациклічним графом залежностей. Оновив опис поточного стану в архітектурі. Виправив DI кореневого контролера, щоб e2e застосунок успішно запускався. Перевірки успішні: `npm run check`, `npm run format:check`, `npm test`, `npm run test:e2e`, `npm run build`, `git diff --check`. Каркас ще не реалізує HTTP-операції, бізнес-логіку чи сховище даних.
+
+[User 65]: зроби коміт
+
+[Assistant]: Створив коміт `21e7df8` (`feat: add domain module structure`) із каркасом модулів та оновленням архітектури. Pre-commit успішно виконав `npm run check` і `npm run format:check`. Переміщення специфікації в `docs/specs&defs/` залишив поза комітом як окрему наявну зміну.
+
+[User 66]: онови startSlot та endSlot відповідно до spec
+
+[Assistant]: У сутності Trick додав числовий enum `TrickSlot` зі значеннями `1, 2, 3, 4, 12, 13, 14, 23, 24, 34` згідно зі специфікацією та змінив типи `startSlot` і `endSlot` на `TrickSlot`. `npm run check` і `npm run format:check` пройшли.
