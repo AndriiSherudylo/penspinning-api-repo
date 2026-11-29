@@ -325,3 +325,14 @@ refactor: adjust e2e test imports to use type imports for consistency
 [User 66]: онови startSlot та endSlot відповідно до spec
 
 [Assistant]: У сутності Trick додав числовий enum `TrickSlot` зі значеннями `1, 2, 3, 4, 12, 13, 14, 23, 24, 34` згідно зі специфікацією та змінив типи `startSlot` і `endSlot` на `TrickSlot`. `npm run check` і `npm run format:check` пройшли.
+
+[User 67]: збери
+[Assistant]: Збірка `npm run build` успішно завершена: NestJS виконав `nest build` з кодом виходу 0.
+
+[User 68]: створи файл Makefile з перевірками лінтера, форматера (просто check та build) версію (git rev-parse --short HEAD)
+
+[Assistant]: Створив кореневий `Makefile` із цільовими командами `lint`, `format-check`, `check`, `build` і `version`. Ціль `check` перевіряє linter і format-check без змін файлів, `build` запускає збірку, `version` друкує `git rev-parse --short HEAD`. Команди перевірені напряму: lint, format-check і build пройшли; поточний короткий хеш — `0fe2039`. У поточному PowerShell-середовищі клієнт `make` відсутній, тому повний запуск цілей через Makefile із оболонки неможливий.
+
+[User 69]: створи контролер `VersionController` з `@Controller('version'` і `@Get()`, підключений до модуля `AppModule` або `CommonModule`
+
+[Assistant]: Створив `VersionController` у технічному модулі `common`; маршрут `GET /version` повертає короткий SHA поточного Git-коміту через `git rev-parse --short HEAD`. Контролер зареєстрований у `CommonModule`, а `CommonModule` підключений до `AppModule`. Додано e2e-перевірку маршруту. Пройшли `npm run check`, `npm run format:check`, `npm run test:e2e` (2 тести) і `npm run build`.
