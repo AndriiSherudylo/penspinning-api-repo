@@ -336,3 +336,7 @@ refactor: adjust e2e test imports to use type imports for consistency
 [User 69]: створи контролер `VersionController` з `@Controller('version'` і `@Get()`, підключений до модуля `AppModule` або `CommonModule`
 
 [Assistant]: Створив `VersionController` у технічному модулі `common`; маршрут `GET /version` повертає короткий SHA поточного Git-коміту через `git rev-parse --short HEAD`. Контролер зареєстрований у `CommonModule`, а `CommonModule` підключений до `AppModule`. Додано e2e-перевірку маршруту. Пройшли `npm run check`, `npm run format:check`, `npm run test:e2e` (2 тести) і `npm run build`.
+
+[User 70]: онови файл
+
+[Assistant]: Оновив кореневий `README.md`: актуалізовано поточний стан API та приклади `/` і `/version`, додано секцію Makefile-команд і виправлено посилання на технічну специфікацію. Перемістив `Makefile` у корінь репозиторію. Перевірив усі посилання README; усі цілі існують. `npm run format:check` і `git diff --check` пройшли.
