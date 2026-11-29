@@ -19,5 +19,5 @@ DEFENSE — Завдання 1: Фундамент і структура зас�
 Перевірка:
 - `make check` (`lint` + `format-check`);
 - `make build` (`npm run build`);
-- запуск сервера та `GET /version` (`curl.exe -s -o NUL -w "%{http_code}\n" http://localhost:3000/version`) → `200 OK`
+- запуск сервера та `GET /version` (`curl.exe -s -o NUL -w "%{http_code}\n" http://localhost:3000/version`) -> `200 OK`
 - версія `/version: 22f2a6c`.
