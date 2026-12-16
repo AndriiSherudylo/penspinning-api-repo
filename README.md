@@ -73,7 +73,6 @@ Production-запуск виконуйте після `npm run build`.
 ## Документація
 
 - [Архітектура застосунку](./docs/architecture.md)
-- [Технічна специфікація](./docs/specs&defs/spec-1.md)
 - [ADR 0001: Моноліт](./docs/adr/0001-monolith.md)
 - [ADR 0002: Node.js](./docs/adr/0002-nodejs.md)
 - [ADR 0003: NestJS, Fastify та Express](./docs/adr/0003-nestjs.md)
