@@ -27,6 +27,7 @@ describe('AppController (e2e)', () => {
     return request(app.getHttpServer())
       .get('/version')
       .expect(200)
+      .expect('x-business-process-id', /^[0-9a-f-]{36}$/)
       .expect(/[0-9a-f]{7,}/);
   });
 
