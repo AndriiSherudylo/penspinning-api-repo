@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import type { Combo } from '../../combos/entities/combo.entity.js';
 import type { ComboTrick } from '../../combos/entities/combo-trick.entity.js';
@@ -12,38 +13,17 @@ export class ComboGeneratorService {
     private readonly combosService: CombosService,
   ) {}
 
-  async generate(
-    length: number,
-    userId?: string,
-    statuses?: string[],
-  ): Promise<Trick[]> {
+  async generate(length: number): Promise<Trick[]> {
     if (!Number.isInteger(length) || length < 1) {
       throw new BadRequestException('Length must be a positive integer');
     }
 
-    let pool = await this.tricksService.findAll();
-
-    if (userId) {
-      const progress = await this.tricksService.getProgress(userId);
-      const allowedStatuses = new Set(
-        statuses ?? ['learning', 'landed', 'mastered'],
-      );
-      const allowedTrickIds = new Set(
-        progress
-          .filter((item) => allowedStatuses.has(item.status))
-          .map((item) => item.trickId),
-      );
-      pool = pool.filter((trick) => allowedTrickIds.has(trick.trickId));
-    }
-
+    const pool = await this.tricksService.findAll();
     if (!pool.length) {
       throw new BadRequestException('No tricks available for generation');
     }
 
-    const findChain = (
-      chain: Trick[],
-      usedTrickIds: Set<string>,
-    ): Trick[] | null => {
+    const findChain = (chain: Trick[]): Trick[] | null => {
       if (chain.length === length) return chain;
 
       const candidates = chain.length
@@ -53,18 +33,14 @@ export class ComboGeneratorService {
         : pool;
 
       for (const candidate of candidates) {
-        if (usedTrickIds.has(candidate.trickId)) continue;
-
-        const nextChain = [...chain, candidate];
-        const nextUsed = new Set(usedTrickIds);
-        nextUsed.add(candidate.trickId);
-        const result = findChain(nextChain, nextUsed);
+        const result = findChain([...chain, candidate]);
         if (result) return result;
       }
+
       return null;
     };
 
-    const chain = findChain([], new Set());
+    const chain = findChain([]);
     if (!chain) {
       throw new BadRequestException(
         'Unable to build a compatible combo for the requested length',
@@ -74,15 +50,15 @@ export class ComboGeneratorService {
   }
 
   async generateAndSave(
-    comboId: string,
-    name: string,
     length: number,
-    userId?: string,
-    statuses?: string[],
+    comboId?: string,
+    name = 'Generated combo',
   ): Promise<{ combo: Combo; steps: Array<ComboTrick & { trick: Trick }> }> {
-    const tricks = await this.generate(length, userId, statuses);
+    const tricks = await this.generate(length);
+    const generatedComboId = comboId?.trim() || `combo-${randomUUID()}`;
+
     return this.combosService.create(
-      comboId,
+      generatedComboId,
       name,
       tricks.map((trick) => trick.trickId),
     );

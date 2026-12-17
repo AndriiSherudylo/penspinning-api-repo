@@ -77,6 +77,27 @@ describe('AppController (e2e)', () => {
       });
   });
 
+  it('/combo-generator (POST) saves a full-catalog chain with generated ID', () => {
+    return request(app.getHttpServer())
+      .post('/combo-generator')
+      .send({
+        length: 5,
+        save: true,
+        user_id: 'missing-user',
+        statuses: ['invalid-status'],
+      })
+      .expect(201)
+      .expect((response) => {
+        expect(response.body.combo.comboId).toMatch(/^combo-[0-9a-f-]{36}$/);
+        expect(response.body.steps).toHaveLength(5);
+        expect(
+          response.body.steps.map(
+            (step: { position: number }) => step.position,
+          ),
+        ).toEqual([1, 2, 3, 4, 5]);
+      });
+  });
+
   afterEach(async () => {
     await app.close();
   });

@@ -28,10 +28,6 @@ export class CombosService {
     if (!trickIds.length) {
       throw new BadRequestException('Combo steps cannot be empty');
     }
-    if (new Set(trickIds).size !== trickIds.length) {
-      throw new ConflictException('Duplicate trick in combo');
-    }
-
     const existing = await this.repository.findById(comboId);
     if (existing) throw new ConflictException('Combo already exists');
 

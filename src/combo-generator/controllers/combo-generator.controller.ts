@@ -13,9 +13,6 @@ export class ComboGeneratorController {
     @Body()
     body: {
       length?: number;
-      user_id?: string;
-      userId?: string;
-      statuses?: string[];
       save?: boolean;
       combo_id?: string;
       comboId?: string;
@@ -25,18 +22,15 @@ export class ComboGeneratorController {
     Trick[] | { combo: Combo; steps: Array<ComboTrick & { trick: Trick }> }
   > {
     const length = body.length ?? 0;
-    const userId = body.user_id ?? body.userId;
 
     if (body.save) {
       return this.generatorService.generateAndSave(
-        body.combo_id ?? body.comboId ?? '',
-        body.name ?? 'Generated combo',
         length,
-        userId,
-        body.statuses,
+        body.comboId?.trim() || body.combo_id?.trim() || undefined,
+        body.name,
       );
     }
 
-    return this.generatorService.generate(length, userId, body.statuses);
+    return this.generatorService.generate(length);
   }
 }
