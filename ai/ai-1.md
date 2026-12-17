@@ -360,3 +360,7 @@ refactor: adjust e2e test imports to use type imports for consistency
 [User 75]: реалізуй прототип відповідно до spec-2.md на статичних даних (без БД)
 
 [Assistant]: Реалізував прототип на статичних in-memory даних у модулі `users`, `tricks`, `combos` і `combo-generator`. Додано CRUD-подібні маршрути для користувачів і трюків, перегляд і оновлення прогресу, створення/перегляд/видалення комбінацій із кроками, генерацію сумісних за слотами ланцюжків і опційне збереження згенерованої комбінації. Додано статичні seed-дані, перевірки 400/404/409 і 7 e2e-тестів. Увімкнуто підтримку parameter decorators у Biome-конфігурації. Перевірки `npm run check`, `npm run format:check`, unit/e2e-тести й `npm run build` пройшли. Оновлено README зі списком API-маршрутів.
+
+[User 76]: зроби коміт всіх змін та назви docs: 1. ai-generated code in accordance with spec-2
+
+[Assistant]: Перевірив staged/worktree зміни, виконав `git add -A` і перевірку whitespace. Створив коміт `911f457` із назвою `docs: ai-generated code in accordance with spec-2` і AI co-author trailer. Pre-commit перевірив `npm run check` і `npm run format:check`; lint повідомив лише попередження про `import type`, але коміт успішно створено.
