@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import {
   type CallHandler,
   type ExecutionContext,
@@ -6,8 +5,11 @@ import {
   type NestInterceptor,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import type { Observable } from 'rxjs';
-import { BusinessProcessContextStore } from '../context/business-process-context.js';
+import { Observable } from 'rxjs';
+import {
+  BusinessProcessContextStore,
+  resolveBusinessProcessId,
+} from '../context/business-process-context.js';
 
 @Injectable()
 export class BusinessProcessInterceptor implements NestInterceptor {
@@ -17,16 +19,16 @@ export class BusinessProcessInterceptor implements NestInterceptor {
     const httpContext = context.switchToHttp();
     const request = httpContext.getRequest<Request>();
     const response = httpContext.getResponse<Response>();
-    const headerValue = request.headers['x-business-process-id'];
-    const businessProcessId =
-      typeof headerValue === 'string' && headerValue.trim().length > 0
-        ? headerValue.trim()
-        : randomUUID();
+    const businessProcessId = resolveBusinessProcessId(
+      request.headers['x-business-process-id'],
+    );
 
     response.setHeader('x-business-process-id', businessProcessId);
 
-    return this.contextStore.run({ businessProcessId }, () =>
-      next.handle(),
-    ) as Observable<unknown>;
+    return new Observable((subscriber) =>
+      this.contextStore.run({ businessProcessId }, () =>
+        next.handle().subscribe(subscriber),
+      ),
+    );
   }
 }

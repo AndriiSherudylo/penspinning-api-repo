@@ -1,10 +1,17 @@
-import { ConflictException, type INestApplication } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  HttpException,
+  type INestApplication,
+  Logger,
+} from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { vi } from 'vitest';
 import { AppModule } from './../src/app.module.js';
 import { CombosRepository } from '../src/combos/repositories/combos.repository.js';
+import { BusinessProcessContextStore } from '../src/common/context/business-process-context.js';
 import { TricksRepository } from '../src/tricks/repositories/tricks.repository.js';
 import { TricksService } from '../src/tricks/services/tricks.service.js';
 
@@ -33,6 +40,162 @@ describe('AppController (e2e)', () => {
       .expect(200)
       .expect('x-business-process-id', /^[0-9a-f-]{36}$/)
       .expect(/[0-9a-f]{7,}/);
+  });
+
+  it('logs 400, 404 and 409 centrally with their business-process IDs', async () => {
+    const logs = vi
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => {});
+    await request(app.getHttpServer())
+      .post('/users')
+      .set('x-business-process-id', 'bad-request-1')
+      .send({})
+      .expect(400)
+      .expect('x-business-process-id', 'bad-request-1');
+    await request(app.getHttpServer())
+      .get('/missing-route')
+      .set('x-business-process-id', 'missing-1')
+      .expect(404)
+      .expect('x-business-process-id', 'missing-1');
+    await request(app.getHttpServer())
+      .post('/users')
+      .set('x-business-process-id', 'conflict-1')
+      .send({ user_id: 'user-1', name: 'Existing' })
+      .expect(409)
+      .expect('x-business-process-id', 'conflict-1');
+
+    expect(logs).toHaveBeenCalledTimes(3);
+    expect(logs.mock.calls.map((call) => call[0])).toEqual([
+      '[businessProcessId=bad-request-1] Request failed with status 400',
+      '[businessProcessId=missing-1] Request failed with status 404',
+      '[businessProcessId=conflict-1] Request failed with status 409',
+    ]);
+  });
+
+  it('rejects invalid field types as 400 instead of internal errors', async () => {
+    const logs = vi
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => {});
+    for (const [path, body] of [
+      ['/users', { user_id: 123, name: 'Test' }],
+      ['/tricks', { trick_id: 'test', name: 123 }],
+      ['/combos', { combo_id: 'test', name: 'Test', steps: [null] }],
+      ['/combos', { combo_id: 'test', name: 'Test', trick_ids: [123] }],
+      ['/combo-generator', { length: 1, save: true, combo_id: 123 }],
+    ] as const) {
+      await request(app.getHttpServer())
+        .post(path)
+        .set('x-business-process-id', 'invalid-field')
+        .send(body)
+        .expect(400);
+    }
+    expect(logs).toHaveBeenCalledTimes(5);
+    expect(
+      logs.mock.calls.every((call) => String(call[0]).includes('status 400')),
+    ).toBe(true);
+  });
+
+  it('sanitizes parser errors before the interceptor and rejects unsafe IDs', async () => {
+    const logs = vi
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => {});
+    const response = await request(app.getHttpServer())
+      .post('/users?private-query-value')
+      .set('x-business-process-id', 'unsafe id')
+      .set('content-type', 'application/json')
+      .send('{"private-body-value":')
+      .expect(400);
+
+    const id = response.headers['x-business-process-id'];
+    expect(id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(JSON.stringify(response.body)).not.toContain('private-body-value');
+    expect(JSON.stringify(logs.mock.calls)).not.toMatch(
+      /private-body-value|private-query-value|unsafe id/,
+    );
+    expect(logs).toHaveBeenCalledWith(
+      `[businessProcessId=${id}] Request failed with status 400`,
+      undefined,
+    );
+
+    await request(app.getHttpServer())
+      .post('/users')
+      .set('x-business-process-id', 'parser-id')
+      .set('content-type', 'application/json')
+      .send('{')
+      .expect(400)
+      .expect('x-business-process-id', 'parser-id');
+    expect(logs.mock.calls[1][0]).toBe(
+      '[businessProcessId=parser-id] Request failed with status 400',
+    );
+  });
+
+  it('only exposes approved client error messages', async () => {
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
+    const repository = app.get(TricksRepository);
+    const findAll = vi.spyOn(repository, 'findAll');
+    findAll.mockRejectedValueOnce(
+      new BadRequestException('private-database-detail'),
+    );
+    const response = await request(app.getHttpServer())
+      .get('/tricks')
+      .expect(400);
+    expect(JSON.stringify(response.body)).not.toContain(
+      'private-database-detail',
+    );
+
+    findAll.mockResolvedValueOnce([]);
+    await request(app.getHttpServer())
+      .post('/combo-generator')
+      .send({ length: 1 })
+      .expect(400)
+      .expect((result) => {
+        expect(result.body.message).toBe('No tricks available for generation');
+      });
+  });
+
+  it('keeps concurrent error contexts separate without exposing internal errors', async () => {
+    const logs = vi
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => {});
+    const context = app.get(BusinessProcessContextStore);
+    const observedIds: Array<string | undefined> = [];
+    vi.spyOn(app.get(TricksRepository), 'findAll').mockImplementation(
+      async () => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        const id = context.getBusinessProcessId();
+        observedIds.push(id);
+        if (id === 'process-a') {
+          throw new Error('private-database-detail');
+        }
+        throw new HttpException('private-database-detail', 500);
+      },
+    );
+
+    const responses = await Promise.all(
+      ['process-a', 'process-b'].map((id) =>
+        request(app.getHttpServer())
+          .get('/tricks?private-query-value')
+          .set('x-business-process-id', id)
+          .expect('x-business-process-id', id)
+          .expect(500),
+      ),
+    );
+    expect(observedIds.sort()).toEqual(['process-a', 'process-b']);
+    for (const response of responses) {
+      expect(response.body).toEqual({
+        statusCode: 500,
+        message: 'Internal server error',
+      });
+    }
+    expect(logs).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(logs.mock.calls)).not.toMatch(
+      /private-database-detail|private-query-value|Error:|unassigned/,
+    );
+    for (const id of ['process-a', 'process-b']) {
+      expect(logs.mock.calls.some((call) => String(call[0]).includes(id))).toBe(
+        true,
+      );
+    }
   });
 
   it('/tricks (GET)', async () => {
@@ -265,6 +428,7 @@ describe('AppController (e2e)', () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     await app.close();
   });
 });

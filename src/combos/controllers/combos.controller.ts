@@ -23,7 +23,7 @@ export class CombosController {
     const comboId = body.combo_id ?? body.comboId ?? '';
     const name = body.name ?? '';
 
-    if (body.steps) {
+    if (body.steps !== undefined) {
       return this.combosService.createSteps(comboId, name, body.steps);
     }
 

@@ -28,9 +28,9 @@
 Модуль `common` реалізує наскрізні механізми композиції NestJS, описані в ADR 0008:
 
 - `context/business-process-context.ts` зберігає `businessProcessId` у `AsyncLocalStorage`;
-- `interceptors/business-process.interceptor.ts` створює ID для кожного запиту або читає заголовок `x-business-process-id` і повертає його в HTTP-відповідь;
+- `interceptors/business-process.interceptor.ts` створює ID для кожного запиту або приймає заголовок `x-business-process-id` (до 128 символів: латинські літери, цифри, `.`, `_`, `-`) і повертає його в HTTP-відповідь; інші значення замінюються новим ID;
 - `services/common-logger.service.ts` автоматично додає поточний `businessProcessId` до записів лога;
-- `filters/global-exception.filter.ts` застосовується як глобальний фільтр винятків;
+- `filters/global-exception.filter.ts` централізовано логує помилки з ID, включно з помилками до інтерсептора, і не розкриває технічні деталі у відповідях або логах; у відповідях `4xx` фільтр пропускає лише заздалегідь дозволені безпечні повідомлення;
 - `controllers/version.controller.ts` надає маршрут `GET /version`.
 
 Модуль реєструє перехоплювач і фільтр через глобальні провайдери NestJS і експортує контекст і логер для інших модулів.

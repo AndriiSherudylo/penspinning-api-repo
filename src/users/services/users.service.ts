@@ -12,7 +12,12 @@ export class UsersService {
   constructor(private readonly repository: UsersRepository) {}
 
   async create(userId: string, name: string): Promise<User> {
-    if (!userId.trim() || !name.trim()) {
+    if (
+      typeof userId !== 'string' ||
+      typeof name !== 'string' ||
+      !userId.trim() ||
+      !name.trim()
+    ) {
       throw new BadRequestException('UserID and name are required');
     }
     if (await this.repository.exists(userId)) {
@@ -28,7 +33,7 @@ export class UsersService {
   }
 
   async updateName(userId: string, name: string): Promise<User> {
-    if (!name.trim()) {
+    if (typeof name !== 'string' || !name.trim()) {
       throw new BadRequestException('Name is required');
     }
     const user = await this.repository.updateName(userId, name);

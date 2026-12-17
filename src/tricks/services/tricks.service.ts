@@ -25,7 +25,12 @@ export class TricksService {
     startSlot: number,
     endSlot: number,
   ): Promise<Trick> {
-    if (!trickId.trim() || !name.trim()) {
+    if (
+      typeof trickId !== 'string' ||
+      typeof name !== 'string' ||
+      !trickId.trim() ||
+      !name.trim()
+    ) {
       throw new BadRequestException('TrickID and name are required');
     }
     if (!this.isValidSlot(startSlot) || !this.isValidSlot(endSlot)) {

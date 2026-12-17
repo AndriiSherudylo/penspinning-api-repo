@@ -22,11 +22,19 @@ export class CombosService {
     name: string,
     trickIds: string[],
   ): Promise<{ combo: Combo; steps: Array<ComboTrick & { trick: Trick }> }> {
-    if (!comboId.trim() || !name.trim()) {
+    if (
+      typeof comboId !== 'string' ||
+      typeof name !== 'string' ||
+      !comboId.trim() ||
+      !name.trim()
+    ) {
       throw new BadRequestException('ComboID and name are required');
     }
-    if (!trickIds.length) {
+    if (!Array.isArray(trickIds) || !trickIds.length) {
       throw new BadRequestException('Combo steps cannot be empty');
+    }
+    if (trickIds.some((id) => typeof id !== 'string' || !id.trim())) {
+      throw new BadRequestException('Invalid trick ID');
     }
     const existing = await this.repository.findById(comboId);
     if (existing) throw new ConflictException('Combo already exists');
@@ -59,7 +67,11 @@ export class CombosService {
     name: string,
     steps: Array<{ trick_id?: string; trickId?: string; position?: number }>,
   ): Promise<{ combo: Combo; steps: Array<ComboTrick & { trick: Trick }> }> {
-    if (!steps.length) {
+    if (
+      !Array.isArray(steps) ||
+      !steps.length ||
+      steps.some((step) => !step || typeof step !== 'object')
+    ) {
       throw new BadRequestException('Combo steps cannot be empty');
     }
 
