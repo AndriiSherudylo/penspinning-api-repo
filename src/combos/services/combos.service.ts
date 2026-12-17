@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { CommonLoggerService } from '../../common/services/common-logger.service.js';
 import { throwStorageException } from '../../common/storage-exception.js';
 import type { Trick } from '../../tricks/entities/trick.entity.js';
 import { TricksService } from '../../tricks/services/tricks.service.js';
@@ -16,6 +17,7 @@ export class CombosService {
   constructor(
     private readonly repository: CombosRepository,
     private readonly tricksService: TricksService,
+    private readonly logger: CommonLoggerService,
   ) {}
 
   async create(
@@ -45,12 +47,14 @@ export class CombosService {
 
     let combo: Combo;
     try {
-      combo = await this.repository.create(
-        { comboId, name },
-        trickIds.map((trickId, index) => ({
-          trickId,
-          position: index + 1,
-        })),
+      combo = await this.logger.operation('CombosService.create', () =>
+        this.repository.create(
+          { comboId, name },
+          trickIds.map((trickId, index) => ({
+            trickId,
+            position: index + 1,
+          })),
+        ),
       );
     } catch (error) {
       throwStorageException(error);
@@ -130,21 +134,23 @@ export class CombosService {
     combo: Combo;
     steps: Array<ComboTrick & { trick: Trick }>;
   }> {
-    const details = await this.repository.findById(comboId);
-    if (!details) throw new NotFoundException('Combo not found');
+    return this.logger.operation('CombosService.findById', async () => {
+      const details = await this.repository.findById(comboId);
+      if (!details) throw new NotFoundException('Combo not found');
 
-    const sortedSteps = [...details.steps].sort(
-      (left, right) => left.position - right.position,
-    );
-    const ids = [...new Set(sortedSteps.map((step) => step.trickId))];
-    const tricks = await this.tricksService.findByIds(ids);
-    const byId = new Map(tricks.map((trick) => [trick.trickId, trick]));
-    const steps = sortedSteps.map((step) => {
-      const trick = byId.get(step.trickId);
-      if (!trick) throw new NotFoundException('Trick not found');
-      return { ...step, trick };
+      const sortedSteps = [...details.steps].sort(
+        (left, right) => left.position - right.position,
+      );
+      const ids = [...new Set(sortedSteps.map((step) => step.trickId))];
+      const tricks = await this.tricksService.findByIds(ids);
+      const byId = new Map(tricks.map((trick) => [trick.trickId, trick]));
+      const steps = sortedSteps.map((step) => {
+        const trick = byId.get(step.trickId);
+        if (!trick) throw new NotFoundException('Trick not found');
+        return { ...step, trick };
+      });
+      return { combo: details.combo, steps };
     });
-    return { combo: details.combo, steps };
   }
 
   async delete(comboId: string): Promise<void> {

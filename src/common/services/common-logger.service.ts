@@ -19,6 +19,20 @@ export class CommonLoggerService {
     this.logger.warn(this.withContext(message));
   }
 
+  async operation<T>(name: string, callback: () => Promise<T>): Promise<T> {
+    return this.contextStore.runWithFallback(async () => {
+      this.log(`${name} started`);
+      try {
+        const result = await callback();
+        this.log(`${name} succeeded`);
+        return result;
+      } catch (error) {
+        this.warn(`${name} failed`);
+        throw error;
+      }
+    });
+  }
+
   private withContext(message: string): string {
     const businessProcessId =
       this.contextStore.getBusinessProcessId() ?? 'unassigned';

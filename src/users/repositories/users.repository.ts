@@ -13,9 +13,11 @@ export class UsersRepository {
 
   async create(user: User): Promise<User> {
     try {
-      this.database.connection
-        .prepare('INSERT INTO users (user_id, name) VALUES (?, ?)')
-        .run(user.userId, user.name);
+      this.database.execute('users.create', () =>
+        this.database.connection
+          .prepare('INSERT INTO users (user_id, name) VALUES (?, ?)')
+          .run(user.userId, user.name),
+      );
     } catch (error) {
       if (isSqliteConstraint(error, 1555, 2067)) {
         throw new StorageConflictError('User already exists');
@@ -26,30 +28,36 @@ export class UsersRepository {
   }
 
   async findById(userId: string): Promise<User | null> {
-    const row = this.database.connection
-      .prepare('SELECT user_id, name FROM users WHERE user_id = ?')
-      .get(userId);
-    return row
-      ? { userId: readString(row, 'user_id'), name: readString(row, 'name') }
-      : null;
+    return this.database.execute('users.findById', () => {
+      const row = this.database.connection
+        .prepare('SELECT user_id, name FROM users WHERE user_id = ?')
+        .get(userId);
+      return row
+        ? { userId: readString(row, 'user_id'), name: readString(row, 'name') }
+        : null;
+    });
   }
 
   async updateName(userId: string, name: string): Promise<User | null> {
-    const row = this.database.connection
-      .prepare(
-        'UPDATE users SET name = ? WHERE user_id = ? RETURNING user_id, name',
-      )
-      .get(name, userId);
-    return row
-      ? { userId: readString(row, 'user_id'), name: readString(row, 'name') }
-      : null;
+    return this.database.execute('users.updateName', () => {
+      const row = this.database.connection
+        .prepare(
+          'UPDATE users SET name = ? WHERE user_id = ? RETURNING user_id, name',
+        )
+        .get(name, userId);
+      return row
+        ? { userId: readString(row, 'user_id'), name: readString(row, 'name') }
+        : null;
+    });
   }
 
   async exists(userId: string): Promise<boolean> {
-    return Boolean(
-      this.database.connection
-        .prepare('SELECT 1 FROM users WHERE user_id = ?')
-        .get(userId),
+    return this.database.execute('users.exists', () =>
+      Boolean(
+        this.database.connection
+          .prepare('SELECT 1 FROM users WHERE user_id = ?')
+          .get(userId),
+      ),
     );
   }
 }

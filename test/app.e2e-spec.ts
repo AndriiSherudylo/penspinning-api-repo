@@ -218,6 +218,41 @@ describe('AppController (e2e)', () => {
     expect(response.body.length).toBeGreaterThan(0);
   });
 
+  it('keeps database logs isolated between concurrent requests', async () => {
+    const logs = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
+    await Promise.all(
+      ['concurrent-a', 'concurrent-b'].map((id) =>
+        request(app.getHttpServer())
+          .get('/tricks')
+          .set('x-business-process-id', id)
+          .expect(200),
+      ),
+    );
+    const messages = logs.mock.calls.map((call) => String(call[0]));
+    for (const id of ['concurrent-a', 'concurrent-b']) {
+      expect(messages).toContain(
+        `[businessProcessId=${id}] Database tricks.findAll succeeded`,
+      );
+    }
+    expect(messages.every((message) => !message.includes('unassigned'))).toBe(
+      true,
+    );
+  });
+
+  it('assigns a context to database work outside a request', async () => {
+    const logs = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
+    await app.get(TricksRepository).findById('trick-1');
+    const messages = logs.mock.calls.map((call) => String(call[0]));
+    expect(messages).toHaveLength(2);
+    const id = messages[0].match(
+      /\[businessProcessId=(system-[0-9a-f-]+)\]/,
+    )?.[1];
+    expect(id).toBeDefined();
+    expect(messages[1]).toBe(
+      `[businessProcessId=${id}] Database tricks.findById succeeded`,
+    );
+  });
+
   it('/users/:userId (GET)', () => {
     return request(app.getHttpServer())
       .get('/users/user-1')
@@ -396,6 +431,39 @@ describe('AppController (e2e)', () => {
       });
   });
 
+  it('logs a committed combo transaction with the request context', async () => {
+    const logs = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
+    await request(app.getHttpServer())
+      .post('/combos')
+      .set('x-business-process-id', 'commit-process')
+      .send({
+        combo_id: 'private-combo',
+        name: 'Private name',
+        trick_ids: ['trick-1', 'trick-2'],
+      })
+      .expect(201);
+    const messages = logs.mock.calls.map((call) => String(call[0]));
+    for (const message of [
+      'Database combos.create.begin succeeded',
+      'Database combos.insert succeeded',
+      'Database comboTricks.insertBatch succeeded',
+      'Database combos.create.commit succeeded',
+      'CombosService.create succeeded',
+    ]) {
+      expect(messages).toContain(
+        `[businessProcessId=commit-process] ${message}`,
+      );
+    }
+    expect(
+      messages.every((message) =>
+        message.includes('businessProcessId=commit-process'),
+      ),
+    ).toBe(true);
+    expect(messages.join(' ')).not.toMatch(
+      /private-combo|Private name|INSERT|SELECT/,
+    );
+  });
+
   it('allows repeated tricks at distinct positions and loads them in one batch', async () => {
     await request(app.getHttpServer())
       .post('/combos')
@@ -413,12 +481,24 @@ describe('AppController (e2e)', () => {
     const service = app.get(TricksService);
     const batch = vi.spyOn(service, 'findByIds');
     const single = vi.spyOn(service, 'findById');
+    const queries = vi.spyOn(app.get(DatabaseService).connection, 'prepare');
+    const logs = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
     const response = await request(app.getHttpServer())
       .get('/combos/repeated')
+      .set('x-business-process-id', 'combo-batch')
       .expect(200);
     expect(batch).toHaveBeenCalledOnce();
     expect(batch).toHaveBeenCalledWith(['trick-1', 'trick-2']);
     expect(single).not.toHaveBeenCalled();
+    expect(
+      queries.mock.calls.filter(([sql]) => sql.includes('FROM tricks')),
+    ).toHaveLength(1);
+    expect(logs.mock.calls.map((call) => call[0])).toContain(
+      '[businessProcessId=combo-batch] Database tricks.findByIds succeeded',
+    );
+    expect(logs.mock.calls.map((call) => call[0])).toContain(
+      '[businessProcessId=combo-batch] CombosService.findById succeeded',
+    );
     expect(
       response.body.steps.map((step: { position: number }) => step.position),
     ).toEqual([1, 2, 3]);
@@ -601,13 +681,63 @@ describe('AppController (e2e)', () => {
     );
   });
 
-  it('sanitizes SQLite read and transaction failures through the filter', async () => {
-    const logs = vi
+  it('reports a rollback failure without exposing database errors', async () => {
+    const warnings = vi
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => {});
+    const errors = vi
       .spyOn(Logger.prototype, 'error')
       .mockImplementation(() => {});
     const db = app.get(DatabaseService).connection;
     db.exec(`
       CREATE TRIGGER reject_combo_step BEFORE INSERT ON combo_tricks
+      BEGIN SELECT RAISE(ABORT, 'private insert failure'); END;
+    `);
+    const exec = db.exec.bind(db);
+    vi.spyOn(db, 'exec').mockImplementation((sql) => {
+      if (sql === 'ROLLBACK') {
+        exec(sql);
+        throw new Error('private rollback failure');
+      }
+      return exec(sql);
+    });
+
+    await request(app.getHttpServer())
+      .post('/combos')
+      .set('x-business-process-id', 'rollback-error')
+      .send({ combo_id: 'rollback-test', name: 'Test', trick_ids: ['trick-1'] })
+      .expect(500)
+      .expect({ statusCode: 500, message: 'Internal server error' });
+    expect(warnings.mock.calls.map((call) => call[0])).toContain(
+      '[businessProcessId=rollback-error] Database combos.create.rollback failed',
+    );
+    expect(errors.mock.calls.map((call) => call[0])).toContain(
+      '[businessProcessId=rollback-error] Request failed with status 500',
+    );
+    expect(
+      JSON.stringify([...warnings.mock.calls, ...errors.mock.calls]),
+    ).not.toMatch(/private insert failure|private rollback failure/);
+    expect(
+      db
+        .prepare('SELECT count(*) AS count FROM combos WHERE combo_id = ?')
+        .get('rollback-test')?.count,
+    ).toBe(0);
+  });
+
+  it('sanitizes SQLite read and transaction failures through the filter', async () => {
+    const logs = vi
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => {});
+    const operationLogs = vi
+      .spyOn(Logger.prototype, 'log')
+      .mockImplementation(() => {});
+    const warnings = vi
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => {});
+    const db = app.get(DatabaseService).connection;
+    db.exec(`
+      CREATE TRIGGER reject_combo_step BEFORE INSERT ON combo_tricks
+      WHEN NEW.position = 2
       BEGIN SELECT RAISE(ABORT, 'private transaction failure'); END;
     `);
     await request(app.getHttpServer())
@@ -616,7 +746,7 @@ describe('AppController (e2e)', () => {
       .send({
         combo_id: 'failed-combo',
         name: 'Failed',
-        trick_ids: ['trick-1'],
+        trick_ids: ['trick-1', 'trick-2'],
       })
       .expect(500)
       .expect({ statusCode: 500, message: 'Internal server error' });
@@ -625,6 +755,22 @@ describe('AppController (e2e)', () => {
         .prepare('SELECT count(*) AS count FROM combos WHERE combo_id = ?')
         .get('failed-combo')?.count,
     ).toBe(0);
+    expect(
+      db
+        .prepare(
+          'SELECT count(*) AS count FROM combo_tricks WHERE combo_id = ?',
+        )
+        .get('failed-combo')?.count,
+    ).toBe(0);
+    expect(operationLogs.mock.calls.map((call) => call[0])).toContain(
+      '[businessProcessId=transaction-error] Database combos.create.rollback succeeded',
+    );
+    expect(warnings.mock.calls.map((call) => call[0])).toContain(
+      '[businessProcessId=transaction-error] Database comboTricks.insertBatch failed',
+    );
+    expect(warnings.mock.calls.map((call) => call[0])).toContain(
+      '[businessProcessId=transaction-error] CombosService.create failed',
+    );
 
     db.exec('ALTER TABLE tricks RENAME TO private_table_name');
     await request(app.getHttpServer())
@@ -637,6 +783,11 @@ describe('AppController (e2e)', () => {
       '[businessProcessId=read-error] Request failed with status 500',
     ]);
     expect(JSON.stringify(logs.mock.calls)).not.toMatch(
+      /private transaction failure|private_table_name|SELECT|INSERT/,
+    );
+    expect(
+      JSON.stringify([...warnings.mock.calls, ...operationLogs.mock.calls]),
+    ).not.toMatch(
       /private transaction failure|private_table_name|SELECT|INSERT/,
     );
   });
@@ -663,12 +814,24 @@ describe('AppController (e2e)', () => {
     const repository = app.get(TricksRepository);
     const batch = vi.spyOn(repository, 'findByIds');
     const single = vi.spyOn(repository, 'findById');
+    const queries = vi.spyOn(app.get(DatabaseService).connection, 'prepare');
+    const logs = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
     const response = await request(app.getHttpServer())
       .get('/tricks/users/user-1/progress')
+      .set('x-business-process-id', 'progress-batch')
       .expect(200);
     expect(batch).toHaveBeenCalledOnce();
     expect(batch).toHaveBeenCalledWith(['trick-1', 'trick-2']);
     expect(single).not.toHaveBeenCalled();
+    expect(
+      queries.mock.calls.filter(([sql]) => sql.includes('FROM tricks')),
+    ).toHaveLength(1);
+    expect(logs.mock.calls.map((call) => call[0])).toContain(
+      '[businessProcessId=progress-batch] Database tricks.findByIds succeeded',
+    );
+    expect(logs.mock.calls.map((call) => call[0])).toContain(
+      '[businessProcessId=progress-batch] TricksService.getProgress succeeded',
+    );
     expect(
       response.body.map(
         (item: { trick: { trickId: string } }) => item.trick.trickId,

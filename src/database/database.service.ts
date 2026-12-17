@@ -1,51 +1,112 @@
+import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { Injectable, type OnModuleDestroy } from '@nestjs/common';
+import { BusinessProcessContextStore } from '../common/context/business-process-context.js';
+import { CommonLoggerService } from '../common/services/common-logger.service.js';
 
 @Injectable()
 export class DatabaseService implements OnModuleDestroy {
   readonly connection: DatabaseSync;
 
-  constructor() {
-    const path = process.env.SQLITE_PATH ?? 'penspinning.sqlite';
-    if (!path.trim()) {
-      throw new Error('SQLITE_PATH must not be empty');
-    }
+  constructor(
+    private readonly logger: CommonLoggerService,
+    private readonly contextStore: BusinessProcessContextStore,
+  ) {
+    this.connection = this.contextStore.run(
+      { businessProcessId: `startup-${randomUUID()}` },
+      () =>
+        this.execute('startup', () => {
+          const path = process.env.SQLITE_PATH ?? 'penspinning.sqlite';
+          if (!path.trim()) {
+            throw new Error('SQLITE_PATH must not be empty');
+          }
+          const connection = new DatabaseSync(path, { timeout: 5000 });
+          try {
+            connection.exec('PRAGMA foreign_keys = ON');
+            const check = connection.prepare('PRAGMA quick_check').get();
+            if (check?.quick_check !== 'ok') {
+              throw new Error('SQLite integrity check failed');
+            }
+            this.initialize(connection);
+            if (connection.prepare('PRAGMA foreign_key_check').get()) {
+              throw new Error('SQLite foreign key check failed');
+            }
+            return connection;
+          } catch (error) {
+            connection.close();
+            throw error;
+          }
+        }),
+    );
+  }
 
-    this.connection = new DatabaseSync(path, { timeout: 5000 });
+  onModuleDestroy(): void {
+    this.contextStore.run(
+      { businessProcessId: `shutdown-${randomUUID()}` },
+      () => this.execute('shutdown', () => this.connection.close()),
+    );
+  }
+
+  execute<T>(operation: string, callback: () => T): T {
+    return this.contextStore.runWithFallback(() => {
+      this.logger.log(`Database ${operation} started`);
+      try {
+        const result = callback();
+        this.logger.log(`Database ${operation} succeeded`);
+        return result;
+      } catch (error) {
+        this.logger.warn(`Database ${operation} failed`);
+        throw error;
+      }
+    });
+  }
+
+  transaction<T>(operation: string, callback: () => T): T {
+    return this.contextStore.runWithFallback(() =>
+      this.runTransaction(this.connection, operation, callback),
+    );
+  }
+
+  private runTransaction<T>(
+    connection: DatabaseSync,
+    operation: string,
+    callback: () => T,
+  ): T {
+    this.execute(`${operation}.begin`, () =>
+      connection.exec('BEGIN IMMEDIATE'),
+    );
     try {
-      this.connection.exec('PRAGMA foreign_keys = ON');
-      const check = this.connection.prepare('PRAGMA quick_check').get();
-      if (check?.quick_check !== 'ok') {
-        throw new Error('SQLite integrity check failed');
-      }
-      this.initialize();
-      if (this.connection.prepare('PRAGMA foreign_key_check').get()) {
-        throw new Error('SQLite foreign key check failed');
-      }
+      const result = callback();
+      this.execute(`${operation}.commit`, () => connection.exec('COMMIT'));
+      return result;
     } catch (error) {
-      this.connection.close();
+      try {
+        this.execute(`${operation}.rollback`, () =>
+          connection.exec('ROLLBACK'),
+        );
+      } catch (rollbackError) {
+        throw new AggregateError(
+          [error, rollbackError],
+          'Transaction rollback failed',
+        );
+      }
       throw error;
     }
   }
 
-  onModuleDestroy(): void {
-    this.connection.close();
-  }
-
-  private initialize(): void {
-    this.connection.exec('BEGIN IMMEDIATE');
-    try {
-      const version = this.connection
+  private initialize(connection: DatabaseSync): void {
+    this.runTransaction(connection, 'schema', () => {
+      const version = connection
         .prepare('PRAGMA user_version')
         .get()?.user_version;
       if (version === 0) {
-        const existing = this.connection
+        const existing = connection
           .prepare(
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' LIMIT 1",
           )
           .get();
         if (existing) throw new Error('Unrecognized SQLite schema');
-        this.connection.exec(`
+        connection.exec(`
           CREATE TABLE users (
             user_id TEXT PRIMARY KEY NOT NULL,
             name TEXT NOT NULL
@@ -99,13 +160,9 @@ export class DatabaseService implements OnModuleDestroy {
         'SELECT combo_id, name FROM combos LIMIT 0',
         'SELECT combo_trick_id, combo_id, trick_id, position FROM combo_tricks LIMIT 0',
       ]) {
-        this.connection.prepare(sql);
+        connection.prepare(sql);
       }
-      this.connection.exec('PRAGMA user_version = 1');
-      this.connection.exec('COMMIT');
-    } catch (error) {
-      this.connection.exec('ROLLBACK');
-      throw error;
-    }
+      connection.exec('PRAGMA user_version = 1');
+    });
   }
 }

@@ -15,6 +15,11 @@ export class BusinessProcessContextStore {
   getBusinessProcessId(): string | undefined {
     return this.storage.getStore()?.businessProcessId;
   }
+
+  runWithFallback<T>(callback: () => T): T {
+    if (this.storage.getStore()) return callback();
+    return this.run({ businessProcessId: `system-${randomUUID()}` }, callback);
+  }
 }
 
 export function resolveBusinessProcessId(header: unknown): string {

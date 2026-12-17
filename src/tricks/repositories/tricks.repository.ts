@@ -57,11 +57,13 @@ export class TricksRepository {
 
   async create(trick: Trick): Promise<Trick> {
     try {
-      this.database.connection
-        .prepare(
-          'INSERT INTO tricks (trick_id, name, start_slot, end_slot) VALUES (?, ?, ?, ?)',
-        )
-        .run(trick.trickId, trick.name, trick.startSlot, trick.endSlot);
+      this.database.execute('tricks.create', () =>
+        this.database.connection
+          .prepare(
+            'INSERT INTO tricks (trick_id, name, start_slot, end_slot) VALUES (?, ?, ?, ?)',
+          )
+          .run(trick.trickId, trick.name, trick.startSlot, trick.endSlot),
+      );
     } catch (error) {
       if (isSqliteConstraint(error, 1555, 2067)) {
         throw new StorageConflictError('Trick already exists');
@@ -73,9 +75,11 @@ export class TricksRepository {
 
   async delete(trickId: string): Promise<boolean> {
     try {
-      const result = this.database.connection
-        .prepare('DELETE FROM tricks WHERE trick_id = ?')
-        .run(trickId);
+      const result = this.database.execute('tricks.delete', () =>
+        this.database.connection
+          .prepare('DELETE FROM tricks WHERE trick_id = ?')
+          .run(trickId),
+      );
       return result.changes !== 0;
     } catch (error) {
       if (isSqliteConstraint(error, 787)) {
@@ -86,26 +90,32 @@ export class TricksRepository {
   }
 
   async findAll(): Promise<Trick[]> {
-    return this.database.connection
-      .prepare('SELECT * FROM tricks ORDER BY rowid')
-      .all()
-      .map(mapTrick);
+    return this.database.execute('tricks.findAll', () =>
+      this.database.connection
+        .prepare('SELECT * FROM tricks ORDER BY rowid')
+        .all()
+        .map(mapTrick),
+    );
   }
 
   async findById(trickId: string): Promise<Trick | null> {
-    const row = this.database.connection
-      .prepare('SELECT * FROM tricks WHERE trick_id = ?')
-      .get(trickId);
-    return row ? mapTrick(row) : null;
+    return this.database.execute('tricks.findById', () => {
+      const row = this.database.connection
+        .prepare('SELECT * FROM tricks WHERE trick_id = ?')
+        .get(trickId);
+      return row ? mapTrick(row) : null;
+    });
   }
 
   async findByIds(trickIds: string[]): Promise<Trick[]> {
-    return this.database.connection
-      .prepare(
-        'SELECT * FROM tricks WHERE trick_id IN (SELECT value FROM json_each(?))',
-      )
-      .all(JSON.stringify(trickIds))
-      .map(mapTrick);
+    return this.database.execute('tricks.findByIds', () =>
+      this.database.connection
+        .prepare(
+          'SELECT * FROM tricks WHERE trick_id IN (SELECT value FROM json_each(?))',
+        )
+        .all(JSON.stringify(trickIds))
+        .map(mapTrick),
+    );
   }
 
   async createUserTrick(
@@ -120,11 +130,13 @@ export class TricksRepository {
       status,
     };
     try {
-      this.database.connection
-        .prepare(
-          'INSERT INTO user_tricks (user_trick_id, user_id, trick_id, status) VALUES (?, ?, ?, ?)',
-        )
-        .run(progress.userTrickId, userId, trickId, status);
+      this.database.execute('userTricks.create', () =>
+        this.database.connection
+          .prepare(
+            'INSERT INTO user_tricks (user_trick_id, user_id, trick_id, status) VALUES (?, ?, ?, ?)',
+          )
+          .run(progress.userTrickId, userId, trickId, status),
+      );
     } catch (error) {
       if (isSqliteConstraint(error, 2067)) {
         throw new StorageConflictError(
@@ -143,39 +155,47 @@ export class TricksRepository {
   }
 
   async findUserTricks(userId: string): Promise<UserTrick[]> {
-    return this.database.connection
-      .prepare('SELECT * FROM user_tricks WHERE user_id = ? ORDER BY rowid')
-      .all(userId)
-      .map(mapProgress);
+    return this.database.execute('userTricks.findByUser', () =>
+      this.database.connection
+        .prepare('SELECT * FROM user_tricks WHERE user_id = ? ORDER BY rowid')
+        .all(userId)
+        .map(mapProgress),
+    );
   }
 
   async findUserTrickById(userTrickId: string): Promise<UserTrick | null> {
-    const row = this.database.connection
-      .prepare('SELECT * FROM user_tricks WHERE user_trick_id = ?')
-      .get(userTrickId);
-    return row ? mapProgress(row) : null;
+    return this.database.execute('userTricks.findById', () => {
+      const row = this.database.connection
+        .prepare('SELECT * FROM user_tricks WHERE user_trick_id = ?')
+        .get(userTrickId);
+      return row ? mapProgress(row) : null;
+    });
   }
 
   async findUserTrickByPair(
     userId: string,
     trickId: string,
   ): Promise<UserTrick | null> {
-    const row = this.database.connection
-      .prepare('SELECT * FROM user_tricks WHERE user_id = ? AND trick_id = ?')
-      .get(userId, trickId);
-    return row ? mapProgress(row) : null;
+    return this.database.execute('userTricks.findByPair', () => {
+      const row = this.database.connection
+        .prepare('SELECT * FROM user_tricks WHERE user_id = ? AND trick_id = ?')
+        .get(userId, trickId);
+      return row ? mapProgress(row) : null;
+    });
   }
 
   async updateUserTrickStatus(
     userTrickId: string,
     status: TrickLearningStatus,
   ): Promise<UserTrick | null> {
-    const row = this.database.connection
-      .prepare(
-        'UPDATE user_tricks SET status = ? WHERE user_trick_id = ? RETURNING *',
-      )
-      .get(status, userTrickId);
-    return row ? mapProgress(row) : null;
+    return this.database.execute('userTricks.updateById', () => {
+      const row = this.database.connection
+        .prepare(
+          'UPDATE user_tricks SET status = ? WHERE user_trick_id = ? RETURNING *',
+        )
+        .get(status, userTrickId);
+      return row ? mapProgress(row) : null;
+    });
   }
 
   async updateUserTrickStatusByPair(
@@ -183,11 +203,13 @@ export class TricksRepository {
     trickId: string,
     status: TrickLearningStatus,
   ): Promise<UserTrick | null> {
-    const row = this.database.connection
-      .prepare(
-        'UPDATE user_tricks SET status = ? WHERE user_id = ? AND trick_id = ? RETURNING *',
-      )
-      .get(status, userId, trickId);
-    return row ? mapProgress(row) : null;
+    return this.database.execute('userTricks.updateByPair', () => {
+      const row = this.database.connection
+        .prepare(
+          'UPDATE user_tricks SET status = ? WHERE user_id = ? AND trick_id = ? RETURNING *',
+        )
+        .get(status, userId, trickId);
+      return row ? mapProgress(row) : null;
+    });
   }
 }

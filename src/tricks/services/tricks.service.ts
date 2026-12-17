@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { CommonLoggerService } from '../../common/services/common-logger.service.js';
 import { throwStorageException } from '../../common/storage-exception.js';
 import { UsersService } from '../../users/services/users.service.js';
 import { type Trick, TrickSlot } from '../entities/trick.entity.js';
@@ -18,6 +19,7 @@ export class TricksService {
   constructor(
     private readonly repository: TricksRepository,
     private readonly usersService: UsersService,
+    private readonly logger: CommonLoggerService,
   ) {}
 
   async create(
@@ -64,12 +66,14 @@ export class TricksService {
   }
 
   async findByIds(trickIds: string[]): Promise<Trick[]> {
-    const uniqueIds = [...new Set(trickIds)];
-    const tricks = await this.repository.findByIds(uniqueIds);
-    if (tricks.length !== uniqueIds.length) {
-      throw new NotFoundException('Trick not found');
-    }
-    return tricks;
+    return this.logger.operation('TricksService.findByIds', async () => {
+      const uniqueIds = [...new Set(trickIds)];
+      const tricks = await this.repository.findByIds(uniqueIds);
+      if (tricks.length !== uniqueIds.length) {
+        throw new NotFoundException('Trick not found');
+      }
+      return tricks;
+    });
   }
 
   async exists(trickId: string): Promise<boolean> {
@@ -139,17 +143,19 @@ export class TricksService {
   async getProgress(
     userId: string,
   ): Promise<Array<UserTrick & { trick: Trick }>> {
-    if (!(await this.usersService.exists(userId))) {
-      throw new NotFoundException('User not found');
-    }
+    return this.logger.operation('TricksService.getProgress', async () => {
+      if (!(await this.usersService.exists(userId))) {
+        throw new NotFoundException('User not found');
+      }
 
-    const progress = await this.repository.findUserTricks(userId);
-    const tricks = await this.findByIds(progress.map((item) => item.trickId));
-    const byId = new Map(tricks.map((trick) => [trick.trickId, trick]));
-    return progress.map((item) => {
-      const trick = byId.get(item.trickId);
-      if (!trick) throw new NotFoundException('Trick not found');
-      return { ...item, trick };
+      const progress = await this.repository.findUserTricks(userId);
+      const tricks = await this.findByIds(progress.map((item) => item.trickId));
+      const byId = new Map(tricks.map((trick) => [trick.trickId, trick]));
+      return progress.map((item) => {
+        const trick = byId.get(item.trickId);
+        if (!trick) throw new NotFoundException('Trick not found');
+        return { ...item, trick };
+      });
     });
   }
 

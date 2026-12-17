@@ -18,12 +18,12 @@ export class CombosRepository {
     steps: Omit<ComboTrick, 'comboTrickId' | 'comboId'>[],
   ): Promise<Combo> {
     const db = this.database.connection;
-    db.exec('BEGIN IMMEDIATE');
-    try {
+    return this.database.transaction('combos.create', () => {
       try {
-        db.prepare('INSERT INTO combos (combo_id, name) VALUES (?, ?)').run(
-          combo.comboId,
-          combo.name,
+        this.database.execute('combos.insert', () =>
+          db
+            .prepare('INSERT INTO combos (combo_id, name) VALUES (?, ?)')
+            .run(combo.comboId, combo.name),
         );
       } catch (error) {
         if (isSqliteConstraint(error, 1555, 2067)) {
@@ -33,20 +33,24 @@ export class CombosRepository {
       }
 
       try {
-        db.prepare(`
-          INSERT INTO combo_tricks (combo_trick_id, combo_id, trick_id, position)
-          SELECT json_extract(value, '$.id'), ?,
-            json_extract(value, '$.trickId'), json_extract(value, '$.position')
-          FROM json_each(?)
-        `).run(
-          combo.comboId,
-          JSON.stringify(
-            steps.map((step, index) => ({
-              id: `combo-trick-${combo.comboId}-${index + 1}`,
-              trickId: step.trickId,
-              position: step.position,
-            })),
-          ),
+        this.database.execute('comboTricks.insertBatch', () =>
+          db
+            .prepare(`
+            INSERT INTO combo_tricks (combo_trick_id, combo_id, trick_id, position)
+            SELECT json_extract(value, '$.id'), ?,
+              json_extract(value, '$.trickId'), json_extract(value, '$.position')
+            FROM json_each(?)
+          `)
+            .run(
+              combo.comboId,
+              JSON.stringify(
+                steps.map((step, index) => ({
+                  id: `combo-trick-${combo.comboId}-${index + 1}`,
+                  trickId: step.trickId,
+                  position: step.position,
+                })),
+              ),
+            ),
         );
       } catch (error) {
         if (isSqliteConstraint(error, 2067)) {
@@ -60,57 +64,61 @@ export class CombosRepository {
         }
         throw error;
       }
-      db.exec('COMMIT');
       return { ...combo };
-    } catch (error) {
-      db.exec('ROLLBACK');
-      throw error;
-    }
+    });
   }
 
   async delete(comboId: string): Promise<boolean> {
-    return (
-      this.database.connection
-        .prepare('DELETE FROM combos WHERE combo_id = ?')
-        .run(comboId).changes !== 0
+    return this.database.execute(
+      'combos.delete',
+      () =>
+        this.database.connection
+          .prepare('DELETE FROM combos WHERE combo_id = ?')
+          .run(comboId).changes !== 0,
     );
   }
 
   async findAll(): Promise<Combo[]> {
-    return this.database.connection
-      .prepare('SELECT combo_id, name FROM combos ORDER BY rowid')
-      .all()
-      .map((row) => ({
-        comboId: readString(row, 'combo_id'),
-        name: readString(row, 'name'),
-      }));
+    return this.database.execute('combos.findAll', () =>
+      this.database.connection
+        .prepare('SELECT combo_id, name FROM combos ORDER BY rowid')
+        .all()
+        .map((row) => ({
+          comboId: readString(row, 'combo_id'),
+          name: readString(row, 'name'),
+        })),
+    );
   }
 
   async findById(
     comboId: string,
   ): Promise<{ combo: Combo; steps: ComboTrick[] } | null> {
     const db = this.database.connection;
-    const row = db
-      .prepare('SELECT combo_id, name FROM combos WHERE combo_id = ?')
-      .get(comboId);
-    if (!row) return null;
-    const steps = db
-      .prepare(
-        'SELECT * FROM combo_tricks WHERE combo_id = ? ORDER BY position',
-      )
-      .all(comboId)
-      .map((step) => ({
-        comboTrickId: readString(step, 'combo_trick_id'),
-        comboId: readString(step, 'combo_id'),
-        trickId: readString(step, 'trick_id'),
-        position: readNumber(step, 'position'),
-      }));
-    return {
-      combo: {
-        comboId: readString(row, 'combo_id'),
-        name: readString(row, 'name'),
-      },
-      steps,
-    };
+    const combo = this.database.execute('combos.findById', () => {
+      const row = db
+        .prepare('SELECT combo_id, name FROM combos WHERE combo_id = ?')
+        .get(comboId);
+      return row
+        ? {
+            comboId: readString(row, 'combo_id'),
+            name: readString(row, 'name'),
+          }
+        : null;
+    });
+    if (!combo) return null;
+    const steps = this.database.execute('comboTricks.findByCombo', () =>
+      db
+        .prepare(
+          'SELECT * FROM combo_tricks WHERE combo_id = ? ORDER BY position',
+        )
+        .all(comboId)
+        .map((step) => ({
+          comboTrickId: readString(step, 'combo_trick_id'),
+          comboId: readString(step, 'combo_id'),
+          trickId: readString(step, 'trick_id'),
+          position: readNumber(step, 'position'),
+        })),
+    );
+    return { combo, steps };
   }
 }
