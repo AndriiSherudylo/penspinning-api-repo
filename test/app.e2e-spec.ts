@@ -52,6 +52,68 @@ describe('AppController (e2e)', () => {
     return request(app.getHttpServer()).get('/users/missing').expect(404);
   });
 
+  it('creates progress once and rejects a duplicate user-trick pair', async () => {
+    await request(app.getHttpServer())
+      .post('/tricks/trick-1/progress')
+      .send({ user_id: 'user-1', status: 'learning' })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .post('/tricks/trick-1/progress')
+      .send({ user_id: 'user-1', status: 'mastered' })
+      .expect(409);
+
+    const response = await request(app.getHttpServer())
+      .get('/tricks/users/user-1/progress')
+      .expect(200);
+    expect(response.body).toHaveLength(1);
+    expect(response.body[0].status).toBe('learning');
+  });
+
+  it('updates existing progress by user and trick pair', async () => {
+    await request(app.getHttpServer())
+      .post('/tricks/trick-1/progress')
+      .send({ user_id: 'user-1' })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .patch('/tricks/progress')
+      .send({
+        user_id: 'user-1',
+        trick_id: 'trick-1',
+        status: 'mastered',
+      })
+      .expect(200)
+      .expect((response) => {
+        expect(response.body.status).toBe('mastered');
+      });
+  });
+
+  it('returns 404 when updating progress for a missing pair', () => {
+    return request(app.getHttpServer())
+      .patch('/tricks/progress')
+      .send({
+        user_id: 'user-1',
+        trick_id: 'trick-1',
+        status: 'learning',
+      })
+      .expect(404);
+  });
+
+  it('returns 404 when creating progress for a missing user', () => {
+    return request(app.getHttpServer())
+      .post('/tricks/trick-1/progress')
+      .send({ user_id: 'missing-user' })
+      .expect(404);
+  });
+
+  it('returns 404 when creating progress for a missing trick', () => {
+    return request(app.getHttpServer())
+      .post('/tricks/missing-trick/progress')
+      .send({ user_id: 'user-1' })
+      .expect(404);
+  });
+
   it('/combos (POST)', () => {
     return request(app.getHttpServer())
       .post('/combos')

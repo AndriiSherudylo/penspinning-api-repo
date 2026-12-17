@@ -73,7 +73,7 @@ export class TricksService {
     await this.findById(trickId);
     const parsedStatus = this.parseStatus(status);
 
-    return this.repository.setUserTrickStatus(userId, trickId, parsedStatus);
+    return this.repository.createUserTrick(userId, trickId, parsedStatus);
   }
 
   async updateProgress(
@@ -83,6 +83,21 @@ export class TricksService {
     const parsedStatus = this.parseStatus(status);
     const progress = await this.repository.updateUserTrickStatus(
       userTrickId,
+      parsedStatus,
+    );
+    if (!progress) throw new NotFoundException('User trick progress not found');
+    return progress;
+  }
+
+  async updateProgressByPair(
+    userId: string,
+    trickId: string,
+    status: string,
+  ): Promise<UserTrick> {
+    const parsedStatus = this.parseStatus(status);
+    const progress = await this.repository.updateUserTrickStatusByPair(
+      userId,
+      trickId,
       parsedStatus,
     );
     if (!progress) throw new NotFoundException('User trick progress not found');

@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { ConflictException, Injectable } from '@nestjs/common';
 import { type Trick, TrickSlot } from '../entities/trick.entity.js';
 import type {
   TrickLearningStatus,
@@ -48,6 +49,10 @@ export class TricksRepository {
 
   private readonly userTricks = new Map<string, UserTrick>();
 
+  private progressKey(userId: string, trickId: string): string {
+    return JSON.stringify([userId, trickId]);
+  }
+
   async create(trick: Trick): Promise<Trick> {
     const created = { ...trick };
     this.tricks.set(created.trickId, created);
@@ -69,16 +74,20 @@ export class TricksRepository {
     return this.tricks.get(trickId) ?? null;
   }
 
-  async setUserTrickStatus(
+  async createUserTrick(
     userId: string,
     trickId: string,
     status: TrickLearningStatus,
   ): Promise<UserTrick> {
-    const key = `${userId}:${trickId}`;
-    const existing = this.userTricks.get(key);
+    const key = this.progressKey(userId, trickId);
+    if (this.userTricks.has(key)) {
+      throw new ConflictException(
+        'Progress for this user and trick already exists',
+      );
+    }
+
     const progress: UserTrick = {
-      userTrickId:
-        existing?.userTrickId ?? `progress-${this.userTricks.size + 1}`,
+      userTrickId: `progress-${randomUUID()}`,
       userId,
       trickId,
       status,
@@ -101,6 +110,13 @@ export class TricksRepository {
     );
   }
 
+  async findUserTrickByPair(
+    userId: string,
+    trickId: string,
+  ): Promise<UserTrick | null> {
+    return this.userTricks.get(this.progressKey(userId, trickId)) ?? null;
+  }
+
   async updateUserTrickStatus(
     userTrickId: string,
     status: TrickLearningStatus,
@@ -109,7 +125,23 @@ export class TricksRepository {
     if (!progress) return null;
 
     const updated = { ...progress, status };
-    this.userTricks.set(`${progress.userId}:${progress.trickId}`, updated);
+    this.userTricks.set(
+      this.progressKey(progress.userId, progress.trickId),
+      updated,
+    );
+    return updated;
+  }
+
+  async updateUserTrickStatusByPair(
+    userId: string,
+    trickId: string,
+    status: TrickLearningStatus,
+  ): Promise<UserTrick | null> {
+    const progress = await this.findUserTrickByPair(userId, trickId);
+    if (!progress) return null;
+
+    const updated = { ...progress, status };
+    this.userTricks.set(this.progressKey(userId, trickId), updated);
     return updated;
   }
 }

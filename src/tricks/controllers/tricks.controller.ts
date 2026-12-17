@@ -71,6 +71,23 @@ export class TricksController {
     return this.tricksService.updateProgress(userTrickId, body.status ?? '');
   }
 
+  @Patch('progress')
+  updateProgressByPair(
+    @Body() body: {
+      user_id?: string;
+      userId?: string;
+      trick_id?: string;
+      trickId?: string;
+      status?: string;
+    },
+  ): Promise<UserTrick> {
+    return this.tricksService.updateProgressByPair(
+      body.user_id ?? body.userId ?? '',
+      body.trick_id ?? body.trickId ?? '',
+      body.status ?? '',
+    );
+  }
+
   @Get('users/:userId/progress')
   getProgress(
     @Param('userId') userId: string,
