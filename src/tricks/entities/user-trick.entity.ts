@@ -6,7 +6,7 @@ export enum TrickLearningStatus {
 }
 
 export interface UserTrick {
-  id: string;
+  userTrickId: string;
   userId: string;
   trickId: string;
   status: TrickLearningStatus;

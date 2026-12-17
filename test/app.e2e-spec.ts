@@ -31,6 +31,52 @@ describe('AppController (e2e)', () => {
       .expect(/[0-9a-f]{7,}/);
   });
 
+  it('/tricks (GET)', async () => {
+    const response = await request(app.getHttpServer())
+      .get('/tricks')
+      .expect(200);
+
+    expect(response.body.length).toBeGreaterThan(0);
+  });
+
+  it('/users/:userId (GET)', () => {
+    return request(app.getHttpServer())
+      .get('/users/user-1')
+      .expect(200)
+      .expect((response) => {
+        expect(response.body.userId).toBe('user-1');
+      });
+  });
+
+  it('/users/missing (GET) returns 404', () => {
+    return request(app.getHttpServer()).get('/users/missing').expect(404);
+  });
+
+  it('/combos (POST)', () => {
+    return request(app.getHttpServer())
+      .post('/combos')
+      .send({
+        combo_id: 'combo-test',
+        name: 'Test chain',
+        trick_ids: ['trick-1', 'trick-2'],
+      })
+      .expect(201)
+      .expect((response) => {
+        expect(response.body.combo.comboId).toBe('combo-test');
+        expect(response.body.steps).toHaveLength(2);
+      });
+  });
+
+  it('/combo-generator (POST)', () => {
+    return request(app.getHttpServer())
+      .post('/combo-generator')
+      .send({ length: 3 })
+      .expect(201)
+      .expect((response) => {
+        expect(response.body).toHaveLength(3);
+      });
+  });
+
   afterEach(async () => {
     await app.close();
   });

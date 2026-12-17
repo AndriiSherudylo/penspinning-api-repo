@@ -1,5 +1,5 @@
 export interface ComboTrick {
-  id: string;
+  comboTrickId: string;
   comboId: string;
   trickId: string;
   position: number;

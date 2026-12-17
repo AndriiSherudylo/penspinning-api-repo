@@ -1,4 +1,123 @@
-import { Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import type { Trick } from '../../tricks/entities/trick.entity.js';
+import { TricksService } from '../../tricks/services/tricks.service.js';
+import type { Combo } from '../entities/combo.entity.js';
+import type { ComboTrick } from '../entities/combo-trick.entity.js';
+import { CombosRepository } from '../repositories/combos.repository.js';
 
 @Injectable()
-export class CombosService {}
+export class CombosService {
+  constructor(
+    private readonly repository: CombosRepository,
+    private readonly tricksService: TricksService,
+  ) {}
+
+  async create(
+    comboId: string,
+    name: string,
+    trickIds: string[],
+  ): Promise<{ combo: Combo; steps: Array<ComboTrick & { trick: Trick }> }> {
+    if (!comboId.trim() || !name.trim()) {
+      throw new BadRequestException('ComboID and name are required');
+    }
+    if (!trickIds.length) {
+      throw new BadRequestException('Combo steps cannot be empty');
+    }
+    if (new Set(trickIds).size !== trickIds.length) {
+      throw new ConflictException('Duplicate trick in combo');
+    }
+
+    const existing = await this.repository.findById(comboId);
+    if (existing) throw new ConflictException('Combo already exists');
+
+    const tricks: Trick[] = [];
+    for (const trickId of trickIds) {
+      tricks.push(await this.tricksService.findById(trickId));
+    }
+
+    const combo = await this.repository.create(
+      { comboId, name },
+      trickIds.map((trickId, index) => ({
+        trickId,
+        position: index + 1,
+      })),
+    );
+    const details = await this.repository.findById(combo.comboId);
+    if (!details) throw new NotFoundException('Combo not found');
+
+    return {
+      combo,
+      steps: details.steps.map((step) => {
+        const trick = tricks.find((item) => item.trickId === step.trickId);
+        if (!trick) throw new NotFoundException('Trick not found');
+        return { ...step, trick };
+      }),
+    };
+  }
+
+  async createSteps(
+    comboId: string,
+    name: string,
+    steps: Array<{ trick_id?: string; trickId?: string; position?: number }>,
+  ): Promise<{ combo: Combo; steps: Array<ComboTrick & { trick: Trick }> }> {
+    if (!steps.length) {
+      throw new BadRequestException('Combo steps cannot be empty');
+    }
+
+    const positions = steps.map((step) => step.position);
+    const expectedPositions = Array.from(
+      { length: steps.length },
+      (_, index) => index + 1,
+    );
+    if (
+      positions.some((position) => position === undefined) ||
+      positions
+        .filter((position): position is number => position !== undefined)
+        .sort((left, right) => left - right)
+        .join(',') !== expectedPositions.join(',')
+    ) {
+      throw new BadRequestException(
+        'Combo positions must be unique and sequential from 1',
+      );
+    }
+
+    const sortedSteps = [...steps].sort(
+      (left, right) => (left.position ?? 0) - (right.position ?? 0),
+    );
+    const trickIds = sortedSteps.map(
+      (step) => step.trick_id ?? step.trickId ?? '',
+    );
+
+    return this.create(comboId, name, trickIds);
+  }
+
+  async findAll(): Promise<Combo[]> {
+    return this.repository.findAll();
+  }
+
+  async findById(comboId: string): Promise<{
+    combo: Combo;
+    steps: Array<ComboTrick & { trick: Trick }>;
+  }> {
+    const details = await this.repository.findById(comboId);
+    if (!details) throw new NotFoundException('Combo not found');
+
+    const steps = await Promise.all(
+      details.steps.map(async (step) => ({
+        ...step,
+        trick: await this.tricksService.findById(step.trickId),
+      })),
+    );
+    return { combo: details.combo, steps };
+  }
+
+  async delete(comboId: string): Promise<void> {
+    const deleted = await this.repository.delete(comboId);
+    if (!deleted) throw new NotFoundException('Combo not found');
+  }
+}

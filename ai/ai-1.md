@@ -348,3 +348,15 @@ refactor: adjust e2e test imports to use type imports for consistency
 [User 72]: згенеруй mermaid код ER-діаграми відповідно spec-1 в файлі docs/er-diagram.md
 
 [Assistant]: Створено [docs/er-diagram.md](D:/KPI/3_course/1_semester/Node/penspinning-api/docs/er-diagram.md) із Mermaid ER-діаграмою для 5 сутностей: User, Trick, Combo, ComboTrick і UserTrick. Діаграма показує зв'язки 1:N і всі PK/FK згідно зі spec-1.
+
+[User 73]: напиши схематично текстом всю наявну файлову структуру
+
+[Assistant]: Побудував схематичний список повної керованої файлової структури проєкту, включивши кореневі конфігурації, Husky hooks, документацію й ADR, стандарти, історію чату, конфігурації TypeScript/Vitest, тест і доменні модулі у src.
+
+[User 74]: реалізуй файлову структуру common відповідно до adr
+
+[Assistant]: Доповнив модуль `common` відповідно до ADR 0008: додано `AsyncLocalStorage`-контекст бізнес-процесу, глобальний interceptor для читання/генерації `businessProcessId`, наскрізний логер і глобальний exception filter. Контекст і логер зареєстровані в `CommonModule` та експортовані для інших модулів. Додано перевірку заголовка `x-business-process-id` в e2e-тесті `/version`. Оновлено `docs/ARCHITECTURE.md`; перевірки `npm run check`, `npm run format:check`, unit/e2e-тести та збірка пройшли.
+
+[User 75]: реалізуй прототип відповідно до spec-2.md на статичних даних (без БД)
+
+[Assistant]: Реалізував прототип на статичних in-memory даних у модулі `users`, `tricks`, `combos` і `combo-generator`. Додано CRUD-подібні маршрути для користувачів і трюків, перегляд і оновлення прогресу, створення/перегляд/видалення комбінацій із кроками, генерацію сумісних за слотами ланцюжків і опційне збереження згенерованої комбінації. Додано статичні seed-дані, перевірки 400/404/409 і 7 e2e-тестів. Увімкнуто підтримку parameter decorators у Biome-конфігурації. Перевірки `npm run check`, `npm run format:check`, unit/e2e-тести й `npm run build` пройшли. Оновлено README зі списком API-маршрутів.
