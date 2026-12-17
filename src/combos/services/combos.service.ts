@@ -31,10 +31,8 @@ export class CombosService {
     const existing = await this.repository.findById(comboId);
     if (existing) throw new ConflictException('Combo already exists');
 
-    const tricks: Trick[] = [];
-    for (const trickId of trickIds) {
-      tricks.push(await this.tricksService.findById(trickId));
-    }
+    const tricks = await this.tricksService.findByIds(trickIds);
+    const tricksById = new Map(tricks.map((trick) => [trick.trickId, trick]));
 
     const combo = await this.repository.create(
       { comboId, name },
@@ -49,7 +47,7 @@ export class CombosService {
     return {
       combo,
       steps: details.steps.map((step) => {
-        const trick = tricks.find((item) => item.trickId === step.trickId);
+        const trick = tricksById.get(step.trickId);
         if (!trick) throw new NotFoundException('Trick not found');
         return { ...step, trick };
       }),
@@ -66,12 +64,26 @@ export class CombosService {
     }
 
     const positions = steps.map((step) => step.position);
+    if (
+      positions.some(
+        (position) =>
+          typeof position !== 'number' ||
+          !Number.isInteger(position) ||
+          position < 1,
+      )
+    ) {
+      throw new BadRequestException(
+        'Combo positions must be positive integers',
+      );
+    }
+    if (new Set(positions).size !== positions.length) {
+      throw new ConflictException('Duplicate combo step position');
+    }
     const expectedPositions = Array.from(
       { length: steps.length },
       (_, index) => index + 1,
     );
     if (
-      positions.some((position) => position === undefined) ||
       positions
         .filter((position): position is number => position !== undefined)
         .sort((left, right) => left - right)
@@ -103,12 +115,17 @@ export class CombosService {
     const details = await this.repository.findById(comboId);
     if (!details) throw new NotFoundException('Combo not found');
 
-    const steps = await Promise.all(
-      details.steps.map(async (step) => ({
-        ...step,
-        trick: await this.tricksService.findById(step.trickId),
-      })),
+    const sortedSteps = [...details.steps].sort(
+      (left, right) => left.position - right.position,
     );
+    const ids = [...new Set(sortedSteps.map((step) => step.trickId))];
+    const tricks = await this.tricksService.findByIds(ids);
+    const byId = new Map(tricks.map((trick) => [trick.trickId, trick]));
+    const steps = sortedSteps.map((step) => {
+      const trick = byId.get(step.trickId);
+      if (!trick) throw new NotFoundException('Trick not found');
+      return { ...step, trick };
+    });
     return { combo: details.combo, steps };
   }
 

@@ -74,6 +74,15 @@ export class TricksRepository {
     return this.tricks.get(trickId) ?? null;
   }
 
+  async findByIds(trickIds: string[]): Promise<Trick[]> {
+    const result: Trick[] = [];
+    for (const id of new Set(trickIds)) {
+      const trick = this.tricks.get(id);
+      if (trick) result.push(trick);
+    }
+    return result;
+  }
+
   async createUserTrick(
     userId: string,
     trickId: string,

@@ -7,6 +7,26 @@ import { TricksService } from '../../tricks/services/tricks.service.js';
 import { ComboGeneratorService } from './combo-generator.service.js';
 
 describe('ComboGeneratorService', () => {
+  it('rejects an empty catalog without saving', async () => {
+    const create = vi.fn();
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        ComboGeneratorService,
+        {
+          provide: TricksService,
+          useValue: { findAll: vi.fn().mockResolvedValue([]) },
+        },
+        { provide: CombosService, useValue: { create } },
+      ],
+    }).compile();
+
+    await expect(
+      moduleRef.get(ComboGeneratorService).generateAndSave(1),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(create).not.toHaveBeenCalled();
+    await moduleRef.close();
+  });
+
   it('does not save when the catalog cannot produce a complete chain', async () => {
     const tricksService = {
       findAll: vi.fn().mockResolvedValue([

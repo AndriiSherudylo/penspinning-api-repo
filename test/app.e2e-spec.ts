@@ -1,8 +1,12 @@
-import type { INestApplication } from '@nestjs/common';
+import { ConflictException, type INestApplication } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
+import { vi } from 'vitest';
 import { AppModule } from './../src/app.module.js';
+import { CombosRepository } from '../src/combos/repositories/combos.repository.js';
+import { TricksRepository } from '../src/tricks/repositories/tricks.repository.js';
+import { TricksService } from '../src/tricks/services/tricks.service.js';
 
 describe('AppController (e2e)', () => {
   let app: INestApplication<App>;
@@ -127,6 +131,106 @@ describe('AppController (e2e)', () => {
         expect(response.body.combo.comboId).toBe('combo-test');
         expect(response.body.steps).toHaveLength(2);
       });
+  });
+
+  it('allows repeated tricks at distinct positions and loads them in one batch', async () => {
+    await request(app.getHttpServer())
+      .post('/combos')
+      .send({
+        combo_id: 'repeated',
+        name: 'Repeated',
+        steps: [
+          { trick_id: 'trick-1', position: 3 },
+          { trick_id: 'trick-2', position: 2 },
+          { trick_id: 'trick-1', position: 1 },
+        ],
+      })
+      .expect(201);
+
+    const service = app.get(TricksService);
+    const batch = vi.spyOn(service, 'findByIds');
+    const single = vi.spyOn(service, 'findById');
+    const response = await request(app.getHttpServer())
+      .get('/combos/repeated')
+      .expect(200);
+    expect(batch).toHaveBeenCalledOnce();
+    expect(batch).toHaveBeenCalledWith(['trick-1', 'trick-2']);
+    expect(single).not.toHaveBeenCalled();
+    expect(
+      response.body.steps.map((step: { position: number }) => step.position),
+    ).toEqual([1, 2, 3]);
+    expect(
+      response.body.steps.map((step: { trickId: string }) => step.trickId),
+    ).toEqual(['trick-1', 'trick-2', 'trick-1']);
+  });
+
+  it('rejects duplicate positions without saving a combo', async () => {
+    await request(app.getHttpServer())
+      .post('/combos')
+      .send({
+        combo_id: 'duplicate-position',
+        name: 'Invalid',
+        steps: [
+          { trick_id: 'trick-1', position: 1 },
+          { trick_id: 'trick-2', position: 1 },
+        ],
+      })
+      .expect(409);
+    await request(app.getHttpServer())
+      .get('/combos/duplicate-position')
+      .expect(404);
+  });
+
+  it('protects stored combos from duplicate IDs and positions', async () => {
+    const repository = app.get(CombosRepository);
+    const original = await repository.findById('combo-1');
+    await expect(
+      repository.create({ comboId: 'combo-1', name: 'Overwrite' }, []),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(await repository.findById('combo-1')).toEqual(original);
+
+    await expect(
+      repository.create({ comboId: 'duplicate', name: 'Invalid' }, [
+        { trickId: 'trick-1', position: 1 },
+        { trickId: 'trick-2', position: 1 },
+      ]),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(await repository.findById('duplicate')).toBeNull();
+  });
+
+  it('returns 404 for missing tricks referenced by combos or progress', async () => {
+    await request(app.getHttpServer())
+      .post('/tricks/trick-1/progress')
+      .send({ user_id: 'user-1' })
+      .expect(201);
+    vi.spyOn(app.get(TricksRepository), 'findByIds').mockResolvedValue([]);
+    await request(app.getHttpServer()).get('/combos/combo-1').expect(404);
+    await request(app.getHttpServer())
+      .get('/tricks/users/user-1/progress')
+      .expect(404);
+  });
+
+  it('loads progress tricks in one batch', async () => {
+    for (const id of ['trick-1', 'trick-2']) {
+      await request(app.getHttpServer())
+        .post(`/tricks/${id}/progress`)
+        .send({ user_id: 'user-1', status: 'learning' })
+        .expect(201);
+    }
+    const repository = app.get(TricksRepository);
+    const batch = vi.spyOn(repository, 'findByIds');
+    const single = vi.spyOn(repository, 'findById');
+    const response = await request(app.getHttpServer())
+      .get('/tricks/users/user-1/progress')
+      .expect(200);
+    expect(batch).toHaveBeenCalledOnce();
+    expect(batch).toHaveBeenCalledWith(['trick-1', 'trick-2']);
+    expect(single).not.toHaveBeenCalled();
+    expect(
+      response.body.map(
+        (item: { trick: { trickId: string } }) => item.trick.trickId,
+      ),
+    ).toEqual(['trick-1', 'trick-2']);
   });
 
   it('/combo-generator (POST)', () => {

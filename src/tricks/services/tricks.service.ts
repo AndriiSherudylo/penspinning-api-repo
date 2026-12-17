@@ -53,6 +53,15 @@ export class TricksService {
     return trick;
   }
 
+  async findByIds(trickIds: string[]): Promise<Trick[]> {
+    const uniqueIds = [...new Set(trickIds)];
+    const tricks = await this.repository.findByIds(uniqueIds);
+    if (tricks.length !== uniqueIds.length) {
+      throw new NotFoundException('Trick not found');
+    }
+    return tricks;
+  }
+
   async exists(trickId: string): Promise<boolean> {
     return Boolean(await this.repository.findById(trickId));
   }
@@ -112,12 +121,13 @@ export class TricksService {
     }
 
     const progress = await this.repository.findUserTricks(userId);
-    return Promise.all(
-      progress.map(async (item) => ({
-        ...item,
-        trick: await this.findById(item.trickId),
-      })),
-    );
+    const tricks = await this.findByIds(progress.map((item) => item.trickId));
+    const byId = new Map(tricks.map((trick) => [trick.trickId, trick]));
+    return progress.map((item) => {
+      const trick = byId.get(item.trickId);
+      if (!trick) throw new NotFoundException('Trick not found');
+      return { ...item, trick };
+    });
   }
 
   private parseStatus(status: string): TrickLearningStatus {

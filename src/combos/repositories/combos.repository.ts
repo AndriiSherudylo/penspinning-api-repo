@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import type { Combo } from '../entities/combo.entity.js';
 import type { ComboTrick } from '../entities/combo-trick.entity.js';
 
@@ -32,6 +32,12 @@ export class CombosRepository {
     combo: Combo,
     steps: Omit<ComboTrick, 'comboTrickId' | 'comboId'>[],
   ): Promise<Combo> {
+    if (this.combos.has(combo.comboId)) {
+      throw new ConflictException('Combo already exists');
+    }
+    if (new Set(steps.map((step) => step.position)).size !== steps.length) {
+      throw new ConflictException('Duplicate combo step position');
+    }
     this.combos.set(combo.comboId, { ...combo });
     this.steps.set(
       combo.comboId,
