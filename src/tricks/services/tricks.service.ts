@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { throwStorageException } from '../../common/storage-exception.js';
 import { UsersService } from '../../users/services/users.service.js';
 import { type Trick, TrickSlot } from '../entities/trick.entity.js';
 import {
@@ -40,12 +41,16 @@ export class TricksService {
       throw new ConflictException('Trick already exists');
     }
 
-    return this.repository.create({
-      trickId,
-      name,
-      startSlot: startSlot as TrickSlot,
-      endSlot: endSlot as TrickSlot,
-    });
+    try {
+      return await this.repository.create({
+        trickId,
+        name,
+        startSlot: startSlot as TrickSlot,
+        endSlot: endSlot as TrickSlot,
+      });
+    } catch (error) {
+      throwStorageException(error);
+    }
   }
 
   findAll(): Promise<Trick[]> {
@@ -72,7 +77,12 @@ export class TricksService {
   }
 
   async delete(trickId: string): Promise<void> {
-    const deleted = await this.repository.delete(trickId);
+    let deleted: boolean;
+    try {
+      deleted = await this.repository.delete(trickId);
+    } catch (error) {
+      throwStorageException(error);
+    }
     if (!deleted) throw new NotFoundException('Trick not found');
   }
 
@@ -87,7 +97,15 @@ export class TricksService {
     await this.findById(trickId);
     const parsedStatus = this.parseStatus(status);
 
-    return this.repository.createUserTrick(userId, trickId, parsedStatus);
+    try {
+      return await this.repository.createUserTrick(
+        userId,
+        trickId,
+        parsedStatus,
+      );
+    } catch (error) {
+      throwStorageException(error);
+    }
   }
 
   async updateProgress(

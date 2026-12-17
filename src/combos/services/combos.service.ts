@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { throwStorageException } from '../../common/storage-exception.js';
 import type { Trick } from '../../tricks/entities/trick.entity.js';
 import { TricksService } from '../../tricks/services/tricks.service.js';
 import type { Combo } from '../entities/combo.entity.js';
@@ -42,13 +43,18 @@ export class CombosService {
     const tricks = await this.tricksService.findByIds(trickIds);
     const tricksById = new Map(tricks.map((trick) => [trick.trickId, trick]));
 
-    const combo = await this.repository.create(
-      { comboId, name },
-      trickIds.map((trickId, index) => ({
-        trickId,
-        position: index + 1,
-      })),
-    );
+    let combo: Combo;
+    try {
+      combo = await this.repository.create(
+        { comboId, name },
+        trickIds.map((trickId, index) => ({
+          trickId,
+          position: index + 1,
+        })),
+      );
+    } catch (error) {
+      throwStorageException(error);
+    }
     const details = await this.repository.findById(combo.comboId);
     if (!details) throw new NotFoundException('Combo not found');
 

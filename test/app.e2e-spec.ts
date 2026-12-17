@@ -1,6 +1,8 @@
+import { mkdtempSync, rmSync, rmdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   BadRequestException,
-  ConflictException,
   HttpException,
   type INestApplication,
   Logger,
@@ -12,13 +14,23 @@ import { vi } from 'vitest';
 import { AppModule } from './../src/app.module.js';
 import { CombosRepository } from '../src/combos/repositories/combos.repository.js';
 import { BusinessProcessContextStore } from '../src/common/context/business-process-context.js';
+import { DatabaseService } from '../src/database/database.service.js';
+import { StorageConflictError } from '../src/database/storage-errors.js';
 import { TricksRepository } from '../src/tricks/repositories/tricks.repository.js';
 import { TricksService } from '../src/tricks/services/tricks.service.js';
+import { UsersRepository } from '../src/users/repositories/users.repository.js';
 
 describe('AppController (e2e)', () => {
   let app: INestApplication<App>;
+  let databaseDirectory: string;
+  let databasePath: string;
+  let previousDatabasePath: string | undefined;
 
   beforeEach(async () => {
+    databaseDirectory = mkdtempSync(join(tmpdir(), 'penspinning-test-'));
+    databasePath = join(databaseDirectory, 'test.sqlite');
+    previousDatabasePath = process.env.SQLITE_PATH;
+    process.env.SQLITE_PATH = databasePath;
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();
@@ -227,14 +239,102 @@ describe('AppController (e2e)', () => {
 
     await request(app.getHttpServer())
       .post('/tricks/trick-1/progress')
+      .set('x-business-process-id', 'pair-unique')
       .send({ user_id: 'user-1', status: 'mastered' })
-      .expect(409);
+      .expect(409)
+      .expect('x-business-process-id', 'pair-unique')
+      .expect({
+        statusCode: 409,
+        message: 'Progress for this user and trick already exists',
+      });
 
     const response = await request(app.getHttpServer())
       .get('/tricks/users/user-1/progress')
       .expect(200);
     expect(response.body).toHaveLength(1);
     expect(response.body[0].status).toBe('learning');
+  });
+
+  it('enforces user-trick uniqueness for concurrent requests', async () => {
+    const responses = await Promise.all(
+      ['learning', 'mastered'].map((status) =>
+        request(app.getHttpServer())
+          .post('/tricks/trick-1/progress')
+          .send({ user_id: 'user-1', status }),
+      ),
+    );
+    expect(responses.map((response) => response.status).sort()).toEqual([
+      201, 409,
+    ]);
+    const progress = await request(app.getHttpServer())
+      .get('/tricks/users/user-1/progress')
+      .expect(200);
+    expect(progress.body).toHaveLength(1);
+    expect(progress.body[0].status).toBe(
+      responses.find((response) => response.status === 201)?.body.status,
+    );
+  });
+
+  it('maps SQLite unique constraints on users and tricks through the filter', async () => {
+    const logs = vi
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => {});
+    vi.spyOn(app.get(UsersRepository), 'exists').mockResolvedValue(false);
+    vi.spyOn(app.get(TricksRepository), 'findById').mockResolvedValue(null);
+
+    await request(app.getHttpServer())
+      .post('/users')
+      .set('x-business-process-id', 'user-unique')
+      .send({ user_id: 'user-1', name: 'Existing' })
+      .expect(409)
+      .expect({ statusCode: 409, message: 'User already exists' });
+    await request(app.getHttpServer())
+      .post('/tricks')
+      .set('x-business-process-id', 'trick-unique')
+      .send({
+        trick_id: 'trick-1',
+        name: 'Existing',
+        start_slot: 12,
+        end_slot: 12,
+      })
+      .expect(409)
+      .expect({ statusCode: 409, message: 'Trick already exists' });
+
+    expect(logs.mock.calls.map((call) => call[0])).toEqual([
+      '[businessProcessId=user-unique] Request failed with status 409',
+      '[businessProcessId=trick-unique] Request failed with status 409',
+    ]);
+  });
+
+  it('maps a SQLite progress primary-key conflict to 409', async () => {
+    const logs = vi
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => {});
+    app.get(DatabaseService).connection.exec(`
+      CREATE TRIGGER duplicate_progress_id BEFORE INSERT ON user_tricks
+      BEGIN
+        INSERT INTO user_tricks (user_trick_id, user_id, trick_id, status)
+        VALUES (NEW.user_trick_id, 'user-2', 'trick-2', 'none');
+      END;
+    `);
+
+    await request(app.getHttpServer())
+      .post('/tricks/trick-1/progress')
+      .set('x-business-process-id', 'progress-unique')
+      .send({ user_id: 'user-1' })
+      .expect(409)
+      .expect({
+        statusCode: 409,
+        message: 'User trick progress already exists',
+      });
+    expect(logs.mock.calls[0][0]).toBe(
+      '[businessProcessId=progress-unique] Request failed with status 409',
+    );
+    const rows = app
+      .get(DatabaseService)
+      .connection.prepare('SELECT count(*) AS count FROM user_tricks')
+      .get();
+    expect(rows?.count).toBe(0);
   });
 
   it('updates existing progress by user and trick pair', async () => {
@@ -349,7 +449,7 @@ describe('AppController (e2e)', () => {
     const original = await repository.findById('combo-1');
     await expect(
       repository.create({ comboId: 'combo-1', name: 'Overwrite' }, []),
-    ).rejects.toBeInstanceOf(ConflictException);
+    ).rejects.toBeInstanceOf(StorageConflictError);
     expect(await repository.findById('combo-1')).toEqual(original);
 
     await expect(
@@ -357,8 +457,188 @@ describe('AppController (e2e)', () => {
         { trickId: 'trick-1', position: 1 },
         { trickId: 'trick-2', position: 1 },
       ]),
-    ).rejects.toBeInstanceOf(ConflictException);
+    ).rejects.toBeInstanceOf(StorageConflictError);
     expect(await repository.findById('duplicate')).toBeNull();
+  });
+
+  it('maps a SQLite step-position conflict to 409 and rolls back', async () => {
+    const logs = vi
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => {});
+    const repository = app.get(CombosRepository);
+    const create = repository.create.bind(repository);
+    vi.spyOn(repository, 'create').mockImplementation((combo, steps) =>
+      create(combo, [steps[0], { ...steps[1], position: steps[0].position }]),
+    );
+
+    await request(app.getHttpServer())
+      .post('/combos')
+      .set('x-business-process-id', 'position-unique')
+      .send({
+        combo_id: 'conflicting-steps',
+        name: 'Conflict',
+        trick_ids: ['trick-1', 'trick-2'],
+      })
+      .expect(409)
+      .expect({ statusCode: 409, message: 'Duplicate combo step position' });
+    expect(logs.mock.calls[0][0]).toBe(
+      '[businessProcessId=position-unique] Request failed with status 409',
+    );
+    expect(await repository.findById('conflicting-steps')).toBeNull();
+  });
+
+  it('rolls back a combo if a later step violates a foreign key', async () => {
+    const repository = app.get(CombosRepository);
+    await expect(
+      repository.create({ comboId: 'rollback', name: 'Invalid' }, [
+        { trickId: 'trick-1', position: 1 },
+        { trickId: 'missing', position: 2 },
+      ]),
+    ).rejects.toThrow();
+    expect(await repository.findById('rollback')).toBeNull();
+    const row = app
+      .get(DatabaseService)
+      .connection.prepare(
+        'SELECT count(*) AS count FROM combo_tricks WHERE combo_id = ?',
+      )
+      .get('rollback');
+    expect(row?.count).toBe(0);
+  });
+
+  it('rejects deletion of a referenced trick and preserves its progress', async () => {
+    await request(app.getHttpServer())
+      .post('/tricks/trick-1/progress')
+      .send({ user_id: 'user-1' })
+      .expect(201);
+    await request(app.getHttpServer()).delete('/tricks/trick-1').expect(409);
+    await request(app.getHttpServer()).get('/tricks/trick-1').expect(200);
+    const progress = await request(app.getHttpServer())
+      .get('/tricks/users/user-1/progress')
+      .expect(200);
+    expect(progress.body).toHaveLength(1);
+  });
+
+  it('deletes progress when an unreferenced trick is deleted', async () => {
+    await request(app.getHttpServer())
+      .post('/tricks/trick-4/progress')
+      .send({ user_id: 'user-1' })
+      .expect(201);
+    await request(app.getHttpServer()).delete('/tricks/trick-4').expect(200);
+    const progress = await request(app.getHttpServer())
+      .get('/tricks/users/user-1/progress')
+      .expect(200);
+    expect(progress.body).toEqual([]);
+  });
+
+  it('persists records across restarts without restoring deleted seed data', async () => {
+    await request(app.getHttpServer())
+      .post('/users')
+      .send({ user_id: 'persistent-user', name: 'Persistent' })
+      .expect(201);
+    await request(app.getHttpServer())
+      .post('/tricks/trick-1/progress')
+      .send({ user_id: 'persistent-user', status: 'landed' })
+      .expect(201);
+    await request(app.getHttpServer())
+      .post('/combo-generator')
+      .send({ length: 2, save: true, combo_id: 'persistent-combo' })
+      .expect(201);
+    await request(app.getHttpServer()).delete('/tricks/trick-4').expect(200);
+    await app.close();
+
+    const moduleFixture = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+    app = moduleFixture.createNestApplication();
+    await app.init();
+
+    await request(app.getHttpServer())
+      .get('/users/persistent-user')
+      .expect(200);
+    const progress = await request(app.getHttpServer())
+      .get('/tricks/users/persistent-user/progress')
+      .expect(200);
+    expect(progress.body[0].status).toBe('landed');
+    const combo = await request(app.getHttpServer())
+      .get('/combos/persistent-combo')
+      .expect(200);
+    expect(combo.body.steps).toHaveLength(2);
+    await request(app.getHttpServer()).get('/tricks/trick-4').expect(404);
+  });
+
+  it('fails startup when the SQLite path is invalid', async () => {
+    process.env.SQLITE_PATH = join(databaseDirectory, 'missing', 'db.sqlite');
+    try {
+      await expect(
+        Test.createTestingModule({ imports: [AppModule] }).compile(),
+      ).rejects.toThrow();
+    } finally {
+      process.env.SQLITE_PATH = databasePath;
+    }
+  });
+
+  it('maps an actual SQLite failure to a sanitized 500 with the request ID', async () => {
+    const logs = vi
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => {});
+    app.get(DatabaseService).connection.exec(`
+      CREATE TRIGGER reject_user BEFORE INSERT ON users
+      BEGIN SELECT RAISE(ABORT, 'private sqlite failure'); END;
+    `);
+    const response = await request(app.getHttpServer())
+      .post('/users')
+      .set('x-business-process-id', 'sqlite-failure')
+      .send({ user_id: 'new-user', name: 'New' })
+      .expect(500)
+      .expect('x-business-process-id', 'sqlite-failure');
+    expect(response.body).toEqual({
+      statusCode: 500,
+      message: 'Internal server error',
+    });
+    expect(JSON.stringify(logs.mock.calls)).not.toContain('private sqlite');
+    expect(logs.mock.calls[0][0]).toBe(
+      '[businessProcessId=sqlite-failure] Request failed with status 500',
+    );
+  });
+
+  it('sanitizes SQLite read and transaction failures through the filter', async () => {
+    const logs = vi
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => {});
+    const db = app.get(DatabaseService).connection;
+    db.exec(`
+      CREATE TRIGGER reject_combo_step BEFORE INSERT ON combo_tricks
+      BEGIN SELECT RAISE(ABORT, 'private transaction failure'); END;
+    `);
+    await request(app.getHttpServer())
+      .post('/combos')
+      .set('x-business-process-id', 'transaction-error')
+      .send({
+        combo_id: 'failed-combo',
+        name: 'Failed',
+        trick_ids: ['trick-1'],
+      })
+      .expect(500)
+      .expect({ statusCode: 500, message: 'Internal server error' });
+    expect(
+      db
+        .prepare('SELECT count(*) AS count FROM combos WHERE combo_id = ?')
+        .get('failed-combo')?.count,
+    ).toBe(0);
+
+    db.exec('ALTER TABLE tricks RENAME TO private_table_name');
+    await request(app.getHttpServer())
+      .get('/tricks')
+      .set('x-business-process-id', 'read-error')
+      .expect(500)
+      .expect({ statusCode: 500, message: 'Internal server error' });
+    expect(logs.mock.calls.map((call) => call[0])).toEqual([
+      '[businessProcessId=transaction-error] Request failed with status 500',
+      '[businessProcessId=read-error] Request failed with status 500',
+    ]);
+    expect(JSON.stringify(logs.mock.calls)).not.toMatch(
+      /private transaction failure|private_table_name|SELECT|INSERT/,
+    );
   });
 
   it('returns 404 for missing tricks referenced by combos or progress', async () => {
@@ -430,5 +710,12 @@ describe('AppController (e2e)', () => {
   afterEach(async () => {
     vi.restoreAllMocks();
     await app.close();
+    if (previousDatabasePath === undefined) {
+      delete process.env.SQLITE_PATH;
+    } else {
+      process.env.SQLITE_PATH = previousDatabasePath;
+    }
+    rmSync(databasePath, { force: true });
+    rmdirSync(databaseDirectory);
   });
 });

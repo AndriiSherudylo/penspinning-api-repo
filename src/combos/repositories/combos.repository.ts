@@ -1,75 +1,116 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
+import { DatabaseService } from '../../database/database.service.js';
+import { readNumber, readString } from '../../database/sqlite-values.js';
+import {
+  isSqliteConstraint,
+  StorageConflictError,
+  StorageReferenceError,
+} from '../../database/storage-errors.js';
 import type { Combo } from '../entities/combo.entity.js';
 import type { ComboTrick } from '../entities/combo-trick.entity.js';
 
 @Injectable()
 export class CombosRepository {
-  private readonly combos = new Map<string, Combo>([
-    ['combo-1', { comboId: 'combo-1', name: 'Starter chain' }],
-  ]);
-
-  private readonly steps = new Map<string, ComboTrick[]>([
-    [
-      'combo-1',
-      [
-        {
-          comboTrickId: 'combo-trick-1',
-          comboId: 'combo-1',
-          trickId: 'trick-1',
-          position: 1,
-        },
-        {
-          comboTrickId: 'combo-trick-2',
-          comboId: 'combo-1',
-          trickId: 'trick-2',
-          position: 2,
-        },
-      ],
-    ],
-  ]);
+  constructor(private readonly database: DatabaseService) {}
 
   async create(
     combo: Combo,
     steps: Omit<ComboTrick, 'comboTrickId' | 'comboId'>[],
   ): Promise<Combo> {
-    if (this.combos.has(combo.comboId)) {
-      throw new ConflictException('Combo already exists');
+    const db = this.database.connection;
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      try {
+        db.prepare('INSERT INTO combos (combo_id, name) VALUES (?, ?)').run(
+          combo.comboId,
+          combo.name,
+        );
+      } catch (error) {
+        if (isSqliteConstraint(error, 1555, 2067)) {
+          throw new StorageConflictError('Combo already exists');
+        }
+        throw error;
+      }
+
+      try {
+        db.prepare(`
+          INSERT INTO combo_tricks (combo_trick_id, combo_id, trick_id, position)
+          SELECT json_extract(value, '$.id'), ?,
+            json_extract(value, '$.trickId'), json_extract(value, '$.position')
+          FROM json_each(?)
+        `).run(
+          combo.comboId,
+          JSON.stringify(
+            steps.map((step, index) => ({
+              id: `combo-trick-${combo.comboId}-${index + 1}`,
+              trickId: step.trickId,
+              position: step.position,
+            })),
+          ),
+        );
+      } catch (error) {
+        if (isSqliteConstraint(error, 2067)) {
+          throw new StorageConflictError('Duplicate combo step position');
+        }
+        if (isSqliteConstraint(error, 1555)) {
+          throw new StorageConflictError('Combo step already exists');
+        }
+        if (isSqliteConstraint(error, 787)) {
+          throw new StorageReferenceError('Trick not found');
+        }
+        throw error;
+      }
+      db.exec('COMMIT');
+      return { ...combo };
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
     }
-    if (new Set(steps.map((step) => step.position)).size !== steps.length) {
-      throw new ConflictException('Duplicate combo step position');
-    }
-    this.combos.set(combo.comboId, { ...combo });
-    this.steps.set(
-      combo.comboId,
-      steps.map((step, index) => ({
-        comboTrickId: `combo-trick-${combo.comboId}-${index + 1}`,
-        comboId: combo.comboId,
-        trickId: step.trickId,
-        position: step.position,
-      })),
-    );
-    return { ...combo };
   }
 
   async delete(comboId: string): Promise<boolean> {
-    this.steps.delete(comboId);
-    return this.combos.delete(comboId);
+    return (
+      this.database.connection
+        .prepare('DELETE FROM combos WHERE combo_id = ?')
+        .run(comboId).changes !== 0
+    );
   }
 
   async findAll(): Promise<Combo[]> {
-    return [...this.combos.values()];
+    return this.database.connection
+      .prepare('SELECT combo_id, name FROM combos ORDER BY rowid')
+      .all()
+      .map((row) => ({
+        comboId: readString(row, 'combo_id'),
+        name: readString(row, 'name'),
+      }));
   }
 
   async findById(
     comboId: string,
   ): Promise<{ combo: Combo; steps: ComboTrick[] } | null> {
-    const combo = this.combos.get(comboId);
-    if (!combo) return null;
+    const db = this.database.connection;
+    const row = db
+      .prepare('SELECT combo_id, name FROM combos WHERE combo_id = ?')
+      .get(comboId);
+    if (!row) return null;
+    const steps = db
+      .prepare(
+        'SELECT * FROM combo_tricks WHERE combo_id = ? ORDER BY position',
+      )
+      .all(comboId)
+      .map((step) => ({
+        comboTrickId: readString(step, 'combo_trick_id'),
+        comboId: readString(step, 'combo_id'),
+        trickId: readString(step, 'trick_id'),
+        position: readNumber(step, 'position'),
+      }));
     return {
-      combo: { ...combo },
-      steps: [...(this.steps.get(comboId) ?? [])].sort(
-        (left, right) => left.position - right.position,
-      ),
+      combo: {
+        comboId: readString(row, 'combo_id'),
+        name: readString(row, 'name'),
+      },
+      steps,
     };
   }
 }

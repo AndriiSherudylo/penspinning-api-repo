@@ -1,86 +1,111 @@
 import { randomUUID } from 'node:crypto';
-import { ConflictException, Injectable } from '@nestjs/common';
+import type { SQLOutputValue } from 'node:sqlite';
+import { Injectable } from '@nestjs/common';
+import { DatabaseService } from '../../database/database.service.js';
+import { readNumber, readString } from '../../database/sqlite-values.js';
+import {
+  isSqliteConstraint,
+  StorageConflictError,
+  StorageReferenceError,
+} from '../../database/storage-errors.js';
 import { type Trick, TrickSlot } from '../entities/trick.entity.js';
-import type {
+import {
   TrickLearningStatus,
-  UserTrick,
+  type UserTrick,
 } from '../entities/user-trick.entity.js';
+
+type Row = Record<string, SQLOutputValue>;
+
+function mapTrick(row: Row): Trick {
+  const startSlot = readNumber(row, 'start_slot');
+  const endSlot = readNumber(row, 'end_slot');
+  const slots: number[] = Object.values(TrickSlot).filter(
+    (value): value is number => typeof value === 'number',
+  );
+  if (!slots.includes(startSlot) || !slots.includes(endSlot)) {
+    throw new Error('Invalid SQLite trick slot');
+  }
+  return {
+    trickId: readString(row, 'trick_id'),
+    name: readString(row, 'name'),
+    startSlot: startSlot as TrickSlot,
+    endSlot: endSlot as TrickSlot,
+  };
+}
+
+function mapProgress(row: Row): UserTrick {
+  const status = readString(row, 'status');
+  if (
+    status !== TrickLearningStatus.None &&
+    status !== TrickLearningStatus.Learning &&
+    status !== TrickLearningStatus.Landed &&
+    status !== TrickLearningStatus.Mastered
+  ) {
+    throw new Error('Invalid SQLite progress status');
+  }
+  return {
+    userTrickId: readString(row, 'user_trick_id'),
+    userId: readString(row, 'user_id'),
+    trickId: readString(row, 'trick_id'),
+    status,
+  };
+}
 
 @Injectable()
 export class TricksRepository {
-  private readonly tricks = new Map<string, Trick>([
-    [
-      'trick-1',
-      {
-        trickId: 'trick-1',
-        name: 'Thumb Around',
-        startSlot: TrickSlot.Slot12,
-        endSlot: TrickSlot.Slot12,
-      },
-    ],
-    [
-      'trick-2',
-      {
-        trickId: 'trick-2',
-        name: 'Finger Pass',
-        startSlot: TrickSlot.Slot12,
-        endSlot: TrickSlot.Slot23,
-      },
-    ],
-    [
-      'trick-3',
-      {
-        trickId: 'trick-3',
-        name: 'Sonic',
-        startSlot: TrickSlot.Slot23,
-        endSlot: TrickSlot.Slot34,
-      },
-    ],
-    [
-      'trick-4',
-      {
-        trickId: 'trick-4',
-        name: 'Infinity',
-        startSlot: TrickSlot.Slot34,
-        endSlot: TrickSlot.Slot12,
-      },
-    ],
-  ]);
-
-  private readonly userTricks = new Map<string, UserTrick>();
-
-  private progressKey(userId: string, trickId: string): string {
-    return JSON.stringify([userId, trickId]);
-  }
+  constructor(private readonly database: DatabaseService) {}
 
   async create(trick: Trick): Promise<Trick> {
-    const created = { ...trick };
-    this.tricks.set(created.trickId, created);
-    return created;
+    try {
+      this.database.connection
+        .prepare(
+          'INSERT INTO tricks (trick_id, name, start_slot, end_slot) VALUES (?, ?, ?, ?)',
+        )
+        .run(trick.trickId, trick.name, trick.startSlot, trick.endSlot);
+    } catch (error) {
+      if (isSqliteConstraint(error, 1555, 2067)) {
+        throw new StorageConflictError('Trick already exists');
+      }
+      throw error;
+    }
+    return { ...trick };
   }
 
   async delete(trickId: string): Promise<boolean> {
-    for (const [key, progress] of this.userTricks) {
-      if (progress.trickId === trickId) this.userTricks.delete(key);
+    try {
+      const result = this.database.connection
+        .prepare('DELETE FROM tricks WHERE trick_id = ?')
+        .run(trickId);
+      return result.changes !== 0;
+    } catch (error) {
+      if (isSqliteConstraint(error, 787)) {
+        throw new StorageConflictError('Trick is used by a combo');
+      }
+      throw error;
     }
-    return this.tricks.delete(trickId);
   }
 
   async findAll(): Promise<Trick[]> {
-    return [...this.tricks.values()];
+    return this.database.connection
+      .prepare('SELECT * FROM tricks ORDER BY rowid')
+      .all()
+      .map(mapTrick);
   }
 
   async findById(trickId: string): Promise<Trick | null> {
-    return this.tricks.get(trickId) ?? null;
+    const row = this.database.connection
+      .prepare('SELECT * FROM tricks WHERE trick_id = ?')
+      .get(trickId);
+    return row ? mapTrick(row) : null;
   }
 
   async findByIds(trickIds: string[]): Promise<Trick[]> {
-    const result: Trick[] = [];
-    for (const id of new Set(trickIds)) {
-      const trick = this.tricks.get(id);
-      if (trick) result.push(trick);
-    }
-    return result;
+    return this.database.connection
+      .prepare(
+        'SELECT * FROM tricks WHERE trick_id IN (SELECT value FROM json_each(?))',
+      )
+      .all(JSON.stringify(trickIds))
+      .map(mapTrick);
   }
 
   async createUserTrick(
@@ -88,57 +113,69 @@ export class TricksRepository {
     trickId: string,
     status: TrickLearningStatus,
   ): Promise<UserTrick> {
-    const key = this.progressKey(userId, trickId);
-    if (this.userTricks.has(key)) {
-      throw new ConflictException(
-        'Progress for this user and trick already exists',
-      );
-    }
-
     const progress: UserTrick = {
       userTrickId: `progress-${randomUUID()}`,
       userId,
       trickId,
       status,
     };
-    this.userTricks.set(key, progress);
+    try {
+      this.database.connection
+        .prepare(
+          'INSERT INTO user_tricks (user_trick_id, user_id, trick_id, status) VALUES (?, ?, ?, ?)',
+        )
+        .run(progress.userTrickId, userId, trickId, status);
+    } catch (error) {
+      if (isSqliteConstraint(error, 2067)) {
+        throw new StorageConflictError(
+          'Progress for this user and trick already exists',
+        );
+      }
+      if (isSqliteConstraint(error, 1555)) {
+        throw new StorageConflictError('User trick progress already exists');
+      }
+      if (isSqliteConstraint(error, 787)) {
+        throw new StorageReferenceError('Referenced user or trick not found');
+      }
+      throw error;
+    }
     return progress;
   }
 
   async findUserTricks(userId: string): Promise<UserTrick[]> {
-    return [...this.userTricks.values()].filter(
-      (item) => item.userId === userId,
-    );
+    return this.database.connection
+      .prepare('SELECT * FROM user_tricks WHERE user_id = ? ORDER BY rowid')
+      .all(userId)
+      .map(mapProgress);
   }
 
   async findUserTrickById(userTrickId: string): Promise<UserTrick | null> {
-    return (
-      [...this.userTricks.values()].find(
-        (item) => item.userTrickId === userTrickId,
-      ) ?? null
-    );
+    const row = this.database.connection
+      .prepare('SELECT * FROM user_tricks WHERE user_trick_id = ?')
+      .get(userTrickId);
+    return row ? mapProgress(row) : null;
   }
 
   async findUserTrickByPair(
     userId: string,
     trickId: string,
   ): Promise<UserTrick | null> {
-    return this.userTricks.get(this.progressKey(userId, trickId)) ?? null;
+    const row = this.database.connection
+      .prepare('SELECT * FROM user_tricks WHERE user_id = ? AND trick_id = ?')
+      .get(userId, trickId);
+    return row ? mapProgress(row) : null;
   }
 
   async updateUserTrickStatus(
     userTrickId: string,
     status: TrickLearningStatus,
   ): Promise<UserTrick | null> {
-    const progress = await this.findUserTrickById(userTrickId);
-    if (!progress) return null;
-
-    const updated = { ...progress, status };
-    this.userTricks.set(
-      this.progressKey(progress.userId, progress.trickId),
-      updated,
-    );
-    return updated;
+    const row = this.database.connection
+      .prepare(
+        'UPDATE user_tricks SET status = ? WHERE user_trick_id = ? RETURNING *',
+      )
+      .get(status, userTrickId);
+    return row ? mapProgress(row) : null;
   }
 
   async updateUserTrickStatusByPair(
@@ -146,11 +183,11 @@ export class TricksRepository {
     trickId: string,
     status: TrickLearningStatus,
   ): Promise<UserTrick | null> {
-    const progress = await this.findUserTrickByPair(userId, trickId);
-    if (!progress) return null;
-
-    const updated = { ...progress, status };
-    this.userTricks.set(this.progressKey(userId, trickId), updated);
-    return updated;
+    const row = this.database.connection
+      .prepare(
+        'UPDATE user_tricks SET status = ? WHERE user_id = ? AND trick_id = ? RETURNING *',
+      )
+      .get(status, userId, trickId);
+    return row ? mapProgress(row) : null;
   }
 }

@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { throwStorageException } from '../../common/storage-exception.js';
 import type { User } from '../entities/user.entity.js';
 import { UsersRepository } from '../repositories/users.repository.js';
 
@@ -23,7 +24,11 @@ export class UsersService {
     if (await this.repository.exists(userId)) {
       throw new ConflictException('User already exists');
     }
-    return this.repository.create({ userId, name });
+    try {
+      return await this.repository.create({ userId, name });
+    } catch (error) {
+      throwStorageException(error);
+    }
   }
 
   async findById(userId: string): Promise<User> {
