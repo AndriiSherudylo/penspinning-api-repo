@@ -1,4 +1,53 @@
-import { Controller } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post } from '@nestjs/common';
+import type { Trick } from '../../tricks/entities/trick.entity.js';
+import type { Combo } from '../entities/combo.entity.js';
+import type { ComboTrick } from '../entities/combo-trick.entity.js';
+import { CombosService } from '../services/combos.service.js';
 
 @Controller('combos')
-export class CombosController {}
+export class CombosController {
+  constructor(private readonly combosService: CombosService) {}
+
+  @Post()
+  create(
+    @Body()
+    body: {
+      combo_id?: string;
+      comboId?: string;
+      name?: string;
+      trick_ids?: string[];
+      trickIds?: string[];
+      steps?: Array<{ trick_id?: string; trickId?: string; position?: number }>;
+    },
+  ): Promise<{ combo: Combo; steps: Array<ComboTrick & { trick: Trick }> }> {
+    const comboId = body.combo_id ?? body.comboId ?? '';
+    const name = body.name ?? '';
+
+    if (body.steps !== undefined) {
+      return this.combosService.createSteps(comboId, name, body.steps);
+    }
+
+    return this.combosService.create(
+      comboId,
+      name,
+      body.trick_ids ?? body.trickIds ?? [],
+    );
+  }
+
+  @Get()
+  findAll(): Promise<Combo[]> {
+    return this.combosService.findAll();
+  }
+
+  @Get(':comboId')
+  findById(
+    @Param('comboId') comboId: string,
+  ): Promise<{ combo: Combo; steps: Array<ComboTrick & { trick: Trick }> }> {
+    return this.combosService.findById(comboId);
+  }
+
+  @Delete(':comboId')
+  delete(@Param('comboId') comboId: string): Promise<void> {
+    return this.combosService.delete(comboId);
+  }
+}

@@ -12,7 +12,7 @@ export enum TrickSlot {
 }
 
 export interface Trick {
-  id: string;
+  trickId: string;
   name: string;
   startSlot: TrickSlot;
   endSlot: TrickSlot;

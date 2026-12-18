@@ -17,12 +17,18 @@
 		"enabled": true,
 		"rules": {
 			"preset": "recommended",
+			"style": {
+				"useImportType": "off"
+			},
 			"nursery": {
 				"noFloatingPromises": "error"
 			}
 		}
 	},
 	"javascript": {
+		"parser": {
+			"unsafeParameterDecoratorsEnabled": true
+		},
 		"formatter": {
 			"quoteStyle": "single",
 			"trailingCommas": "all"
