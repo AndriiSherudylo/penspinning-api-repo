@@ -512,6 +512,26 @@ describe('AppController (e2e)', () => {
       });
   });
 
+  it('maps a duplicate combo ID from the database constraint to 409', async () => {
+    const repository = app.get(CombosRepository);
+    const create = vi.spyOn(repository, 'create');
+
+    await request(app.getHttpServer())
+      .post('/combos')
+      .send({
+        combo_id: 'combo-1',
+        name: 'Duplicate combo',
+        trick_ids: ['trick-1'],
+      })
+      .expect(409)
+      .expect({ statusCode: 409, message: 'Combo already exists' });
+
+    expect(create).toHaveBeenCalledOnce();
+    expect(await repository.findById('combo-1')).toMatchObject({
+      combo: { name: 'Starter chain' },
+    });
+  });
+
   it('logs a committed combo transaction with the request context', async () => {
     const logs = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
     await request(app.getHttpServer())

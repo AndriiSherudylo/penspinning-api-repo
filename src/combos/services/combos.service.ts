@@ -39,9 +39,6 @@ export class CombosService {
     if (trickIds.some((id) => typeof id !== 'string' || !id.trim())) {
       throw new BadRequestException('Invalid trick ID');
     }
-    const existing = await this.repository.findById(comboId);
-    if (existing) throw new ConflictException('Combo already exists');
-
     const tricks = await this.tricksService.findByIds(trickIds);
     const tricksById = new Map(tricks.map((trick) => [trick.trickId, trick]));
 
