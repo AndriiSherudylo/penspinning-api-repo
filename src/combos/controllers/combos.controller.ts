@@ -1,4 +1,12 @@
-import { Body, Controller, Delete, Get, Param, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+} from '@nestjs/common';
 import type { Trick } from '../../tricks/entities/trick.entity.js';
 import type { Combo } from '../entities/combo.entity.js';
 import type { ComboTrick } from '../entities/combo-trick.entity.js';
@@ -49,5 +57,31 @@ export class CombosController {
   @Delete(':comboId')
   delete(@Param('comboId') comboId: string): Promise<void> {
     return this.combosService.delete(comboId);
+  }
+
+  @Post(':comboId/steps')
+  addStep(
+    @Param('comboId') comboId: string,
+    @Body() body: { trick_id?: string; trickId?: string; position?: number },
+  ): Promise<ComboTrick & { trick: Trick }> {
+    return this.combosService.addStep(
+      comboId,
+      body.trick_id ?? body.trickId ?? '',
+      body.position,
+    );
+  }
+
+  @Patch(':comboId/steps/:comboTrickId')
+  updateStep(
+    @Param('comboId') comboId: string,
+    @Param('comboTrickId') comboTrickId: string,
+    @Body() body: { trick_id?: string; trickId?: string; position?: number },
+  ): Promise<ComboTrick & { trick: Trick }> {
+    return this.combosService.updateStep(
+      comboId,
+      comboTrickId,
+      body.trick_id ?? body.trickId,
+      body.position,
+    );
   }
 }

@@ -126,6 +126,94 @@ export class CombosService {
     return this.create(comboId, name, trickIds);
   }
 
+  async addStep(
+    comboId: string,
+    trickId: string,
+    position?: number,
+  ): Promise<ComboTrick & { trick: Trick }> {
+    return this.logger.operation('CombosService.addStep', async () => {
+      const details = await this.repository.findById(comboId);
+      if (!details) throw new NotFoundException('Combo not found');
+      if (typeof trickId !== 'string' || !trickId.trim()) {
+        throw new BadRequestException('Invalid trick ID');
+      }
+      const nextPosition = position ?? details.steps.length + 1;
+      if (
+        !Number.isInteger(nextPosition) ||
+        nextPosition < 1 ||
+        nextPosition > details.steps.length + 1
+      ) {
+        throw new BadRequestException(
+          'Combo positions must be sequential from 1',
+        );
+      }
+      if (details.steps.some((step) => step.position === nextPosition)) {
+        throw new ConflictException('Duplicate combo step position');
+      }
+      const trick = await this.tricksService.findById(trickId);
+      try {
+        const step = await this.repository.addStep(
+          comboId,
+          trickId,
+          nextPosition,
+        );
+        return { ...step, trick };
+      } catch (error) {
+        throwStorageException(error);
+      }
+    });
+  }
+
+  async updateStep(
+    comboId: string,
+    comboTrickId: string,
+    trickId: string | undefined,
+    position: number | undefined,
+  ): Promise<ComboTrick & { trick: Trick }> {
+    return this.logger.operation('CombosService.updateStep', async () => {
+      const details = await this.repository.findById(comboId);
+      if (!details) throw new NotFoundException('Combo not found');
+      const current = details.steps.find(
+        (step) => step.comboTrickId === comboTrickId,
+      );
+      if (!current) throw new NotFoundException('Combo step not found');
+      if (trickId === undefined && position === undefined) {
+        throw new BadRequestException('Combo step update is empty');
+      }
+      if (
+        trickId !== undefined &&
+        (typeof trickId !== 'string' || !trickId.trim())
+      ) {
+        throw new BadRequestException('Invalid trick ID');
+      }
+      if (
+        position !== undefined &&
+        (!Number.isInteger(position) ||
+          position < 1 ||
+          position > details.steps.length)
+      ) {
+        throw new BadRequestException(
+          'Combo positions must be between 1 and the number of steps',
+        );
+      }
+      const trick = await this.tricksService.findById(
+        trickId ?? current.trickId,
+      );
+      try {
+        const updated = await this.repository.updateStep(
+          comboId,
+          comboTrickId,
+          trickId,
+          position,
+        );
+        if (!updated) throw new NotFoundException('Combo step not found');
+        return { ...updated, trick };
+      } catch (error) {
+        throwStorageException(error);
+      }
+    });
+  }
+
   async findAll(): Promise<Combo[]> {
     return this.repository.findAll();
   }

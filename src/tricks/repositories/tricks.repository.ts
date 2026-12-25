@@ -229,4 +229,50 @@ export class TricksRepository {
       return row ? mapProgress(row) : null;
     });
   }
+
+  async updateUserTrickStatusForUser(
+    userId: string,
+    userTrickId: string,
+    status: TrickLearningStatus,
+  ): Promise<UserTrick | null> {
+    return this.database.execute('userTricks.updateForUser', () => {
+      const row = this.database.connection
+        .prepare(`
+          UPDATE user_tricks
+          SET status = ?
+          WHERE user_id = ? AND user_trick_id = ?
+          RETURNING *
+        `)
+        .get(status, userId, userTrickId);
+      return row ? mapProgress(row) : null;
+    });
+  }
+
+  async deleteUserTrickByIdForUser(
+    userId: string,
+    userTrickId: string,
+  ): Promise<boolean> {
+    return this.database.execute(
+      'userTricks.deleteForUser',
+      () =>
+        this.database.connection
+          .prepare(
+            'DELETE FROM user_tricks WHERE user_id = ? AND user_trick_id = ?',
+          )
+          .run(userId, userTrickId).changes > 0,
+    );
+  }
+
+  async deleteUserTrickByPair(
+    userId: string,
+    trickId: string,
+  ): Promise<boolean> {
+    return this.database.execute(
+      'userTricks.deleteByPair',
+      () =>
+        this.database.connection
+          .prepare('DELETE FROM user_tricks WHERE user_id = ? AND trick_id = ?')
+          .run(userId, trickId).changes > 0,
+    );
+  }
 }

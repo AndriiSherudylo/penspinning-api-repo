@@ -12,11 +12,16 @@ API також має `GET /`, який повертає `Hello World!`, і `GET
 
 | Метод і маршрут | Призначення |
 | --- | --- |
-| `POST /users`, `GET /users/:userId`, `PATCH /users/:userId`, `DELETE /users/:userId`, `GET /users/:userId/exists` | Створення, перегляд, оновлення, видалення й перевірка користувачів |
-| `POST /tricks`, `GET /tricks`, `GET /tricks/:trickId`, `PATCH /tricks/:trickId`, `DELETE /tricks/:trickId` | CRUD каталогу трюків |
-| `POST /tricks/:trickId/progress`, `PATCH /tricks/progress/:userTrickId`, `PATCH /tricks/progress`, `GET /tricks/users/:userId/progress` | Створення й оновлення прогресу та перегляд прогресу користувача |
+| `POST /users`, `GET /users/:userId`, `PATCH /users/:userId`, `DELETE /users/:userId`, `GET /users/:userId/exists` | Повний CRUD користувачів і перевірка існування |
+| `POST /tricks`, `GET /tricks`, `GET /tricks/:trickId`, `PATCH /tricks/:trickId`, `DELETE /tricks/:trickId` | Повний CRUD каталогу трюків |
+| `POST /users/:userId/tricks`, `GET /users/:userId/tricks`, `GET/PATCH/DELETE /users/:userId/tricks/:trickId` | Створення, читання, оновлення й видалення прогресу користувача за `trickId` |
+| `GET/PATCH/DELETE /users/:userId/user-tricks/:userTrickId` | Читання, оновлення й видалення прогресу за `userTrickId`; перевіряється належність користувачеві |
+| `POST /tricks/:trickId/progress`, `PATCH /tricks/progress/:userTrickId`, `PATCH /tricks/progress`, `GET /tricks/users/:userId/progress` | Сумісні маршрути прогресу |
 | `POST /combos`, `GET /combos`, `GET /combos/:comboId`, `DELETE /combos/:comboId` | Створення, перегляд і видалення комбінацій із кроками |
+| `POST /combos/:comboId/steps`, `PATCH /combos/:comboId/steps/:comboTrickId` | Додавання та оновлення кроків ComboTrick у межах батьківської комбінації |
 | `POST /combo-generator` | Генерація ланцюжка або його збереження як комбінації |
+
+Окреме видалення `ComboTrick` не підтримується; кроки видаляються разом із батьківською комбінацією.
 
 ## Технології
 
