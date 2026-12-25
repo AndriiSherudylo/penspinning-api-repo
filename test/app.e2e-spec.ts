@@ -218,6 +218,34 @@ describe('AppController (e2e)', () => {
     expect(response.body.length).toBeGreaterThan(0);
   });
 
+  it('updates trick fields and rejects invalid or missing tricks', async () => {
+    const response = await request(app.getHttpServer())
+      .patch('/tricks/trick-1')
+      .send({ name: 'Updated Thumb Around', end_slot: 23 })
+      .expect(200);
+    expect(response.body).toEqual({
+      trickId: 'trick-1',
+      name: 'Updated Thumb Around',
+      startSlot: 12,
+      endSlot: 23,
+    });
+    await request(app.getHttpServer())
+      .get('/tricks/trick-1')
+      .expect(200)
+      .expect((result) => {
+        expect(result.body.name).toBe('Updated Thumb Around');
+        expect(result.body.endSlot).toBe(23);
+      });
+    await request(app.getHttpServer())
+      .patch('/tricks/trick-1')
+      .send({ start_slot: 99 })
+      .expect(400);
+    await request(app.getHttpServer())
+      .patch('/tricks/missing-trick')
+      .send({ name: 'Missing' })
+      .expect(404);
+  });
+
   it('keeps database logs isolated between concurrent requests', async () => {
     const logs = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
     await Promise.all(
@@ -264,6 +292,19 @@ describe('AppController (e2e)', () => {
 
   it('/users/missing (GET) returns 404', () => {
     return request(app.getHttpServer()).get('/users/missing').expect(404);
+  });
+
+  it('deletes a user and cascades their progress', async () => {
+    await request(app.getHttpServer())
+      .post('/tricks/trick-1/progress')
+      .send({ user_id: 'user-1' })
+      .expect(201);
+    await request(app.getHttpServer()).delete('/users/user-1').expect(200);
+    await request(app.getHttpServer()).get('/users/user-1').expect(404);
+    await request(app.getHttpServer())
+      .get('/tricks/users/user-1/progress')
+      .expect(404);
+    await request(app.getHttpServer()).delete('/users/missing').expect(404);
   });
 
   it('creates progress once and rejects a duplicate user-trick pair', async () => {

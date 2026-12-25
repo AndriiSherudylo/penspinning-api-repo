@@ -12,8 +12,8 @@ API також має `GET /`, який повертає `Hello World!`, і `GET
 
 | Метод і маршрут | Призначення |
 | --- | --- |
-| `POST /users`, `GET /users/:userId`, `PATCH /users/:userId`, `GET /users/:userId/exists` | Створення, перегляд, оновлення й перевірка користувачів |
-| `POST /tricks`, `GET /tricks`, `GET /tricks/:trickId`, `DELETE /tricks/:trickId` | Ведення каталогу трюків |
+| `POST /users`, `GET /users/:userId`, `PATCH /users/:userId`, `DELETE /users/:userId`, `GET /users/:userId/exists` | Створення, перегляд, оновлення, видалення й перевірка користувачів |
+| `POST /tricks`, `GET /tricks`, `GET /tricks/:trickId`, `PATCH /tricks/:trickId`, `DELETE /tricks/:trickId` | CRUD каталогу трюків |
 | `POST /tricks/:trickId/progress`, `PATCH /tricks/progress/:userTrickId`, `PATCH /tricks/progress`, `GET /tricks/users/:userId/progress` | Створення й оновлення прогресу та перегляд прогресу користувача |
 | `POST /combos`, `GET /combos`, `GET /combos/:comboId`, `DELETE /combos/:comboId` | Створення, перегляд і видалення комбінацій із кроками |
 | `POST /combo-generator` | Генерація ланцюжка або його збереження як комбінації |

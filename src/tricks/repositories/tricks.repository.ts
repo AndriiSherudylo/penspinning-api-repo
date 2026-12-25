@@ -73,6 +73,23 @@ export class TricksRepository {
     return { ...trick };
   }
 
+  async update(
+    trickId: string,
+    trick: Omit<Trick, 'trickId'>,
+  ): Promise<Trick | null> {
+    return this.database.execute('tricks.update', () => {
+      const row = this.database.connection
+        .prepare(`
+          UPDATE tricks
+          SET name = ?, start_slot = ?, end_slot = ?
+          WHERE trick_id = ?
+          RETURNING *
+        `)
+        .get(trick.name, trick.startSlot, trick.endSlot, trickId);
+      return row ? mapTrick(row) : null;
+    });
+  }
+
   async delete(trickId: string): Promise<boolean> {
     try {
       const result = this.database.execute('tricks.delete', () =>

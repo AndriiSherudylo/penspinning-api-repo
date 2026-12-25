@@ -65,6 +65,35 @@ export class TricksService {
     return trick;
   }
 
+  async update(
+    trickId: string,
+    name: string | undefined,
+    startSlot: number | undefined,
+    endSlot: number | undefined,
+  ): Promise<Trick> {
+    const current = await this.findById(trickId);
+    const updatedName = name ?? current.name;
+    const updatedStartSlot = startSlot ?? current.startSlot;
+    const updatedEndSlot = endSlot ?? current.endSlot;
+    if (typeof updatedName !== 'string' || !updatedName.trim()) {
+      throw new BadRequestException('Name is required');
+    }
+    if (
+      !this.isValidSlot(updatedStartSlot) ||
+      !this.isValidSlot(updatedEndSlot)
+    ) {
+      throw new BadRequestException('Invalid trick slot');
+    }
+
+    const trick = await this.repository.update(trickId, {
+      name: updatedName,
+      startSlot: updatedStartSlot as TrickSlot,
+      endSlot: updatedEndSlot as TrickSlot,
+    });
+    if (!trick) throw new NotFoundException('Trick not found');
+    return trick;
+  }
+
   async findByIds(trickIds: string[]): Promise<Trick[]> {
     return this.logger.operation('TricksService.findByIds', async () => {
       const uniqueIds = [...new Set(trickIds)];
