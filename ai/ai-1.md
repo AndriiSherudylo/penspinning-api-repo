@@ -454,3 +454,7 @@ refactor: adjust e2e test imports to use type imports for consistency
 [User 95]: зроби коміт
 
 [Assistant]: Створив коміт зі змінами API для видалення користувача й оновлення трюку, тестами, README та історією. Незв'язану зміну `tsconfig.json` залишив поза комітом.
+
+[User 96]: теж комітни
+
+[Assistant]: Закомітив зміну `ignoreDeprecations` у `tsconfig.json` окремим комітом.
