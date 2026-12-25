@@ -3,10 +3,16 @@ import { Controller, Get } from '@nestjs/common';
 
 @Controller('version')
 export class VersionController {
-  @Get()
-  getVersion(): string {
-    return execFileSync('git', ['rev-parse', '--short', 'HEAD'], {
+  private readonly version: string;
+
+  constructor() {
+    this.version = execFileSync('git', ['rev-parse', '--short', 'HEAD'], {
       encoding: 'utf8',
     }).trim();
+  }
+
+  @Get()
+  getVersion(): string {
+    return this.version;
   }
 }
