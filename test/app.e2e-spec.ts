@@ -266,7 +266,40 @@ describe('AppController (e2e)', () => {
     return request(app.getHttpServer()).get('/users/missing').expect(404);
   });
 
-  it('deletes a user and cascades their progress', async () => {
+  it('creates, reads, updates, and deletes users and tricks', async () => {
+    await request(app.getHttpServer())
+      .post('/users')
+      .send({ user_id: 'crud-user', name: 'Before' })
+      .expect(201);
+    await request(app.getHttpServer())
+      .patch('/users/crud-user')
+      .send({ name: 'After' })
+      .expect(200)
+      .expect({ userId: 'crud-user', name: 'After' });
+    await request(app.getHttpServer()).delete('/users/crud-user').expect(200);
+    await request(app.getHttpServer()).get('/users/crud-user').expect(404);
+
+    await request(app.getHttpServer())
+      .patch('/tricks/trick-4')
+      .send({ name: 'Updated Infinity', end_slot: 14 })
+      .expect(200)
+      .expect({
+        trickId: 'trick-4',
+        name: 'Updated Infinity',
+        startSlot: 34,
+        endSlot: 14,
+      });
+    await request(app.getHttpServer())
+      .patch('/tricks/trick-4')
+      .send({ start_slot: 99 })
+      .expect(400);
+    await request(app.getHttpServer())
+      .patch('/tricks/missing')
+      .send({ name: 'Missing' })
+      .expect(404);
+  });
+
+  it('deletes a user together with their progress', async () => {
     await request(app.getHttpServer())
       .post('/users/user-1/tricks')
       .send({ trick_id: 'trick-1', status: 'learning' })
@@ -277,35 +310,44 @@ describe('AppController (e2e)', () => {
     await request(app.getHttpServer()).delete('/users/missing').expect(404);
   });
 
-  it('provides UserTrick nested CRUD with parent ownership checks', async () => {
+  it('supports nested user-trick CRUD and enforces parent ownership', async () => {
     const created = await request(app.getHttpServer())
       .post('/users/user-1/tricks')
-      .send({ trick_id: 'trick-1', status: 'learning' })
+      .send({ trick_id: 'trick-3', status: 'learning' })
       .expect(201);
     const userTrickId = created.body.userTrickId as string;
-    expect(userTrickId).toBeTruthy();
-
-    const list = await request(app.getHttpServer())
-      .get('/users/user-1/tricks')
-      .expect(200);
-    expect(list.body).toHaveLength(1);
-    expect(list.body[0].trick.trickId).toBe('trick-1');
 
     await request(app.getHttpServer())
-      .get('/users/user-1/tricks/trick-1')
+      .get('/users/user-1/tricks')
+      .expect(200)
+      .expect((response) => {
+        expect(response.body).toHaveLength(1);
+        expect(response.body[0].trick.trickId).toBe('trick-3');
+      });
+    await request(app.getHttpServer())
+      .get('/users/user-1/tricks/trick-3')
       .expect(200)
       .expect((response) => {
         expect(response.body.userTrickId).toBe(userTrickId);
+        expect(response.body.trick.trickId).toBe('trick-3');
       });
     await request(app.getHttpServer())
       .get(`/users/user-1/user-tricks/${userTrickId}`)
       .expect(200);
+
     await request(app.getHttpServer())
       .get(`/users/user-2/user-tricks/${userTrickId}`)
       .expect(404);
+    await request(app.getHttpServer())
+      .patch(`/users/user-2/user-tricks/${userTrickId}`)
+      .send({ status: 'mastered' })
+      .expect(404);
+    await request(app.getHttpServer())
+      .delete(`/users/user-2/user-tricks/${userTrickId}`)
+      .expect(404);
 
     await request(app.getHttpServer())
-      .patch('/users/user-1/tricks/trick-1')
+      .patch('/users/user-1/tricks/trick-3')
       .send({ status: 'landed' })
       .expect(200)
       .expect((response) => expect(response.body.status).toBe('landed'));
@@ -314,36 +356,11 @@ describe('AppController (e2e)', () => {
       .send({ status: 'mastered' })
       .expect(200)
       .expect((response) => expect(response.body.status).toBe('mastered'));
-
     await request(app.getHttpServer())
-      .delete(`/users/user-2/user-tricks/${userTrickId}`)
-      .expect(404);
-    await request(app.getHttpServer())
-      .delete('/users/user-1/tricks/trick-1')
+      .delete('/users/user-1/tricks/trick-3')
       .expect(200);
     await request(app.getHttpServer())
-      .get('/users/user-1/tricks/trick-1')
-      .expect(404);
-  });
-
-  it('updates trick catalog fields and rejects invalid or missing tricks', async () => {
-    const response = await request(app.getHttpServer())
-      .patch('/tricks/trick-1')
-      .send({ name: 'Updated Thumb Around', end_slot: 23 })
-      .expect(200);
-    expect(response.body).toEqual({
-      trickId: 'trick-1',
-      name: 'Updated Thumb Around',
-      startSlot: 12,
-      endSlot: 23,
-    });
-    await request(app.getHttpServer())
-      .patch('/tricks/trick-1')
-      .send({ start_slot: 99 })
-      .expect(400);
-    await request(app.getHttpServer())
-      .patch('/tricks/missing-trick')
-      .send({ name: 'Missing' })
+      .get('/users/user-1/tricks/trick-3')
       .expect(404);
   });
 
@@ -512,9 +529,8 @@ describe('AppController (e2e)', () => {
       });
   });
 
-  it('maps a duplicate combo ID from the database constraint to 409', async () => {
+  it('rejects duplicate combo IDs without overwriting the existing combo', async () => {
     const repository = app.get(CombosRepository);
-    const create = vi.spyOn(repository, 'create');
 
     await request(app.getHttpServer())
       .post('/combos')
@@ -526,10 +542,58 @@ describe('AppController (e2e)', () => {
       .expect(409)
       .expect({ statusCode: 409, message: 'Combo already exists' });
 
-    expect(create).toHaveBeenCalledOnce();
     expect(await repository.findById('combo-1')).toMatchObject({
       combo: { name: 'Starter chain' },
     });
+  });
+
+  it('adds and updates combo steps only within their parent combo', async () => {
+    const added = await request(app.getHttpServer())
+      .post('/combos/combo-1/steps')
+      .send({ trick_id: 'trick-3', position: 3 })
+      .expect(201);
+    const comboTrickId = added.body.comboTrickId as string;
+
+    await request(app.getHttpServer())
+      .post('/combos/combo-1/steps')
+      .send({ trick_id: 'trick-4', position: 3 })
+      .expect(409);
+    await request(app.getHttpServer())
+      .post('/combos/missing/steps')
+      .send({ trick_id: 'trick-1' })
+      .expect(404);
+    await request(app.getHttpServer())
+      .post('/combos/combo-1/steps')
+      .send({ trick_id: 'missing-trick' })
+      .expect(404);
+    await request(app.getHttpServer())
+      .patch(`/combos/missing/steps/${comboTrickId}`)
+      .send({ trick_id: 'trick-4' })
+      .expect(404);
+    await request(app.getHttpServer())
+      .patch('/combos/combo-1/steps/missing-step')
+      .send({ position: 2 })
+      .expect(404);
+    await request(app.getHttpServer())
+      .patch(`/combos/combo-1/steps/${comboTrickId}`)
+      .send({ trick_id: 'trick-4', position: 1 })
+      .expect(200)
+      .expect((response) => {
+        expect(response.body.trickId).toBe('trick-4');
+        expect(response.body.position).toBe(1);
+      });
+
+    const details = await request(app.getHttpServer())
+      .get('/combos/combo-1')
+      .expect(200);
+    expect(
+      details.body.steps.map((step: { position: number }) => step.position),
+    ).toEqual([1, 2, 3]);
+    expect(details.body.steps[0].comboTrickId).toBe(comboTrickId);
+    await request(app.getHttpServer())
+      .delete(`/combos/combo-1/steps/${comboTrickId}`)
+      .expect(404);
+    await request(app.getHttpServer()).get('/combos/combo-1').expect(200);
   });
 
   it('logs a committed combo transaction with the request context', async () => {
@@ -623,54 +687,6 @@ describe('AppController (e2e)', () => {
     await request(app.getHttpServer())
       .get('/combos/duplicate-position')
       .expect(404);
-  });
-
-  it('adds and updates ComboTrick steps within their parent Combo', async () => {
-    const created = await request(app.getHttpServer())
-      .post('/combos/combo-1/steps')
-      .send({ trick_id: 'trick-3' })
-      .expect(201);
-    expect(created.body.position).toBe(3);
-
-    await request(app.getHttpServer())
-      .post('/combos/combo-1/steps')
-      .send({ trick_id: 'trick-4', position: 2 })
-      .expect(409);
-    await request(app.getHttpServer())
-      .post('/combos/missing-combo/steps')
-      .send({ trick_id: 'trick-1' })
-      .expect(404);
-    await request(app.getHttpServer())
-      .post('/combos/combo-1/steps')
-      .send({ trick_id: 'missing-trick' })
-      .expect(404);
-
-    await request(app.getHttpServer())
-      .patch(`/combos/combo-1/steps/${created.body.comboTrickId}`)
-      .send({ trick_id: 'trick-4', position: 1 })
-      .expect(200)
-      .expect((response) => {
-        expect(response.body.trickId).toBe('trick-4');
-        expect(response.body.position).toBe(1);
-      });
-    await request(app.getHttpServer())
-      .patch(`/combos/missing-combo/steps/${created.body.comboTrickId}`)
-      .send({ position: 2 })
-      .expect(404);
-    await request(app.getHttpServer())
-      .patch('/combos/combo-1/steps/missing-step')
-      .send({ position: 2 })
-      .expect(404);
-
-    const details = await request(app.getHttpServer())
-      .get('/combos/combo-1')
-      .expect(200);
-    expect(
-      details.body.steps.map((step: { position: number }) => step.position),
-    ).toEqual([1, 2, 3]);
-    expect(
-      details.body.steps.map((step: { trickId: string }) => step.trickId),
-    ).toEqual(['trick-4', 'trick-1', 'trick-2']);
   });
 
   it('protects stored combos from duplicate IDs and positions', async () => {

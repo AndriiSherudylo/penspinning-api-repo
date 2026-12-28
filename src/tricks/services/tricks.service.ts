@@ -85,13 +85,18 @@ export class TricksService {
       throw new BadRequestException('Invalid trick slot');
     }
 
-    const trick = await this.repository.update(trickId, {
-      name: updatedName,
-      startSlot: updatedStartSlot as TrickSlot,
-      endSlot: updatedEndSlot as TrickSlot,
-    });
-    if (!trick) throw new NotFoundException('Trick not found');
-    return trick;
+    let updated: Trick | null;
+    try {
+      updated = await this.repository.update(trickId, {
+        name: updatedName,
+        startSlot: updatedStartSlot as TrickSlot,
+        endSlot: updatedEndSlot as TrickSlot,
+      });
+    } catch (error) {
+      throwStorageException(error);
+    }
+    if (!updated) throw new NotFoundException('Trick not found');
+    return updated;
   }
 
   async findByIds(trickIds: string[]): Promise<Trick[]> {
