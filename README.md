@@ -78,7 +78,7 @@ curl http://localhost:3000/version
 | `npm run format:check` | Перевірка форматування без змін файлів |
 | `npm run check` | Перевірка типів і lint |
 | `npm test` | Запуск unit-тестів |
-| `npm run test:e2e` | Запуск e2e-тестів |
+| `npm run test:e2e` | Запуск e2e-тестів; на початку виводиться SHA з `GET /version` |
 | `npm run build` | Збірка NestJS-застосунку |
 | `npm run start:prod` | Запуск зібраного застосунку |
 

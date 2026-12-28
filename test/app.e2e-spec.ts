@@ -39,19 +39,20 @@ describe('AppController (e2e)', () => {
     await app.init();
   });
 
+  it('/version (GET)', async () => {
+    const response = await request(app.getHttpServer())
+      .get('/version')
+      .expect(200)
+      .expect('x-business-process-id', /^[0-9a-f-]{36}$/)
+      .expect(/^[0-9a-f]{7,}$/);
+    process.stdout.write(`Git SHA: ${response.text}\n`);
+  });
+
   it('/ (GET)', () => {
     return request(app.getHttpServer())
       .get('/')
       .expect(200)
       .expect('Hello World!');
-  });
-
-  it('/version (GET)', () => {
-    return request(app.getHttpServer())
-      .get('/version')
-      .expect(200)
-      .expect('x-business-process-id', /^[0-9a-f-]{36}$/)
-      .expect(/[0-9a-f]{7,}/);
   });
 
   it('logs 400, 404 and 409 centrally with their business-process IDs', async () => {
