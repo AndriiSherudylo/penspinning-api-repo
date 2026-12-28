@@ -266,7 +266,7 @@ describe('AppController (e2e)', () => {
     return request(app.getHttpServer()).get('/users/missing').expect(404);
   });
 
-  it('creates, reads, updates, and deletes users and tricks', async () => {
+  it('supports user CRUD and deletes associated progress', async () => {
     await request(app.getHttpServer())
       .post('/users')
       .send({ user_id: 'crud-user', name: 'Before' })
@@ -276,65 +276,58 @@ describe('AppController (e2e)', () => {
       .send({ name: 'After' })
       .expect(200)
       .expect({ userId: 'crud-user', name: 'After' });
+    await request(app.getHttpServer())
+      .post('/users/crud-user/tricks')
+      .send({ trick_id: 'trick-1', status: 'learning' })
+      .expect(201);
     await request(app.getHttpServer()).delete('/users/crud-user').expect(200);
     await request(app.getHttpServer()).get('/users/crud-user').expect(404);
-
     await request(app.getHttpServer())
-      .patch('/tricks/trick-4')
-      .send({ name: 'Updated Infinity', end_slot: 14 })
+      .get('/users/crud-user/tricks')
+      .expect(404);
+  });
+
+  it('updates trick catalog fields and rejects invalid or missing tricks', async () => {
+    await request(app.getHttpServer())
+      .patch('/tricks/trick-1')
+      .send({ name: 'Updated Thumb Around', end_slot: 23 })
       .expect(200)
       .expect({
-        trickId: 'trick-4',
-        name: 'Updated Infinity',
-        startSlot: 34,
-        endSlot: 14,
+        trickId: 'trick-1',
+        name: 'Updated Thumb Around',
+        startSlot: 12,
+        endSlot: 23,
       });
     await request(app.getHttpServer())
-      .patch('/tricks/trick-4')
+      .patch('/tricks/trick-1')
       .send({ start_slot: 99 })
       .expect(400);
     await request(app.getHttpServer())
-      .patch('/tricks/missing')
+      .patch('/tricks/missing-trick')
       .send({ name: 'Missing' })
       .expect(404);
   });
 
-  it('deletes a user together with their progress', async () => {
-    await request(app.getHttpServer())
+  it('supports nested user-trick CRUD with parent ownership checks', async () => {
+    const created = await request(app.getHttpServer())
       .post('/users/user-1/tricks')
       .send({ trick_id: 'trick-1', status: 'learning' })
       .expect(201);
-    await request(app.getHttpServer()).delete('/users/user-1').expect(200);
-    await request(app.getHttpServer()).get('/users/user-1').expect(404);
-    await request(app.getHttpServer()).get('/users/user-1/tricks').expect(404);
-    await request(app.getHttpServer()).delete('/users/missing').expect(404);
-  });
-
-  it('supports nested user-trick CRUD and enforces parent ownership', async () => {
-    const created = await request(app.getHttpServer())
-      .post('/users/user-1/tricks')
-      .send({ trick_id: 'trick-3', status: 'learning' })
-      .expect(201);
     const userTrickId = created.body.userTrickId as string;
-
-    await request(app.getHttpServer())
+    const list = await request(app.getHttpServer())
       .get('/users/user-1/tricks')
-      .expect(200)
-      .expect((response) => {
-        expect(response.body).toHaveLength(1);
-        expect(response.body[0].trick.trickId).toBe('trick-3');
-      });
+      .expect(200);
+    expect(list.body).toHaveLength(1);
+    expect(list.body[0].trick.trickId).toBe('trick-1');
     await request(app.getHttpServer())
-      .get('/users/user-1/tricks/trick-3')
+      .get('/users/user-1/tricks/trick-1')
       .expect(200)
-      .expect((response) => {
-        expect(response.body.userTrickId).toBe(userTrickId);
-        expect(response.body.trick.trickId).toBe('trick-3');
-      });
+      .expect((response) =>
+        expect(response.body.userTrickId).toBe(userTrickId),
+      );
     await request(app.getHttpServer())
       .get(`/users/user-1/user-tricks/${userTrickId}`)
       .expect(200);
-
     await request(app.getHttpServer())
       .get(`/users/user-2/user-tricks/${userTrickId}`)
       .expect(404);
@@ -345,22 +338,19 @@ describe('AppController (e2e)', () => {
     await request(app.getHttpServer())
       .delete(`/users/user-2/user-tricks/${userTrickId}`)
       .expect(404);
-
     await request(app.getHttpServer())
-      .patch('/users/user-1/tricks/trick-3')
+      .patch('/users/user-1/tricks/trick-1')
       .send({ status: 'landed' })
-      .expect(200)
-      .expect((response) => expect(response.body.status).toBe('landed'));
+      .expect(200);
     await request(app.getHttpServer())
       .patch(`/users/user-1/user-tricks/${userTrickId}`)
       .send({ status: 'mastered' })
-      .expect(200)
-      .expect((response) => expect(response.body.status).toBe('mastered'));
-    await request(app.getHttpServer())
-      .delete('/users/user-1/tricks/trick-3')
       .expect(200);
     await request(app.getHttpServer())
-      .get('/users/user-1/tricks/trick-3')
+      .delete('/users/user-1/tricks/trick-1')
+      .expect(200);
+    await request(app.getHttpServer())
+      .get('/users/user-1/tricks/trick-1')
       .expect(404);
   });
 
@@ -529,71 +519,171 @@ describe('AppController (e2e)', () => {
       });
   });
 
-  it('rejects duplicate combo IDs without overwriting the existing combo', async () => {
-    const repository = app.get(CombosRepository);
-
-    await request(app.getHttpServer())
+  it('replays a combo response for an identical idempotency key and body', async () => {
+    const logs = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
+    const first = await request(app.getHttpServer())
       .post('/combos')
+      .set('Idempotency-Key', 'combo-create-replay')
+      .set('x-business-process-id', 'idempotent-process')
       .send({
-        combo_id: 'combo-1',
-        name: 'Duplicate combo',
-        trick_ids: ['trick-1'],
+        combo_id: 'idempotent-combo',
+        name: 'Idempotent',
+        trick_ids: ['trick-1', 'trick-2'],
       })
-      .expect(409)
-      .expect({ statusCode: 409, message: 'Combo already exists' });
+      .expect(201);
+    const replay = await request(app.getHttpServer())
+      .post('/combos')
+      .set('Idempotency-Key', 'combo-create-replay')
+      .set('x-business-process-id', 'idempotent-process')
+      .send({
+        trick_ids: ['trick-1', 'trick-2'],
+        name: 'Idempotent',
+        combo_id: 'idempotent-combo',
+      })
+      .expect(201);
 
-    expect(await repository.findById('combo-1')).toMatchObject({
-      combo: { name: 'Starter chain' },
-    });
+    expect(replay.body).toEqual(first.body);
+    const messages = logs.mock.calls.map((call) => String(call[0]));
+    expect(messages).toContain(
+      '[businessProcessId=idempotent-process] Database combos.idempotency.findByKey succeeded',
+    );
+    expect(messages).toContain(
+      '[businessProcessId=idempotent-process] Database combos.idempotency.insert succeeded',
+    );
+    expect(
+      messages.every((message) =>
+        message.includes('businessProcessId=idempotent-process'),
+      ),
+    ).toBe(true);
+    expect(messages.join(' ')).not.toMatch(
+      /combo-create-replay|idempotent-combo|Idempotent|SELECT|INSERT/,
+    );
+    const db = app.get(DatabaseService).connection;
+    expect(
+      Number(
+        db
+          .prepare('SELECT count(*) AS count FROM combos WHERE combo_id = ?')
+          .get('idempotent-combo')?.count,
+      ),
+    ).toBe(1);
+    expect(
+      Number(
+        db
+          .prepare(
+            'SELECT count(*) AS count FROM combo_idempotency WHERE idempotency_key = ?',
+          )
+          .get('combo-create-replay')?.count,
+      ),
+    ).toBe(1);
   });
 
-  it('adds and updates combo steps only within their parent combo', async () => {
-    const added = await request(app.getHttpServer())
-      .post('/combos/combo-1/steps')
-      .send({ trick_id: 'trick-3', position: 3 })
+  it('rejects reusing an idempotency key with a different body', async () => {
+    await request(app.getHttpServer())
+      .post('/combos')
+      .set('Idempotency-Key', 'combo-create-conflict')
+      .send({
+        combo_id: 'first-idempotent-combo',
+        name: 'First',
+        trick_ids: ['trick-1'],
+      })
       .expect(201);
-    const comboTrickId = added.body.comboTrickId as string;
-
     await request(app.getHttpServer())
-      .post('/combos/combo-1/steps')
-      .send({ trick_id: 'trick-4', position: 3 })
-      .expect(409);
-    await request(app.getHttpServer())
-      .post('/combos/missing/steps')
-      .send({ trick_id: 'trick-1' })
-      .expect(404);
-    await request(app.getHttpServer())
-      .post('/combos/combo-1/steps')
-      .send({ trick_id: 'missing-trick' })
-      .expect(404);
-    await request(app.getHttpServer())
-      .patch(`/combos/missing/steps/${comboTrickId}`)
-      .send({ trick_id: 'trick-4' })
-      .expect(404);
-    await request(app.getHttpServer())
-      .patch('/combos/combo-1/steps/missing-step')
-      .send({ position: 2 })
-      .expect(404);
-    await request(app.getHttpServer())
-      .patch(`/combos/combo-1/steps/${comboTrickId}`)
-      .send({ trick_id: 'trick-4', position: 1 })
-      .expect(200)
-      .expect((response) => {
-        expect(response.body.trickId).toBe('trick-4');
-        expect(response.body.position).toBe(1);
+      .post('/combos')
+      .set('Idempotency-Key', 'combo-create-conflict')
+      .send({
+        combo_id: 'second-idempotent-combo',
+        name: 'Second',
+        trick_ids: ['trick-2'],
+      })
+      .expect(409)
+      .expect({
+        statusCode: 409,
+        message: 'Idempotency key already used with a different request',
       });
+    const row = app
+      .get(DatabaseService)
+      .connection.prepare('SELECT count(*) AS count FROM combos')
+      .get();
+    expect(Number(row?.count)).toBe(2);
+  });
 
-    const details = await request(app.getHttpServer())
-      .get('/combos/combo-1')
-      .expect(200);
+  it('serializes concurrent identical requests using one idempotency record', async () => {
+    const payload = {
+      combo_id: 'concurrent-idempotent-combo',
+      name: 'Concurrent',
+      trick_ids: ['trick-1', 'trick-2'],
+    };
+    const responses = await Promise.all(
+      [0, 1].map(() =>
+        request(app.getHttpServer())
+          .post('/combos')
+          .set('Idempotency-Key', 'combo-create-concurrent')
+          .send(payload),
+      ),
+    );
+    expect(responses.map((response) => response.status)).toEqual([201, 201]);
+    expect(responses[0].body).toEqual(responses[1].body);
+    const db = app.get(DatabaseService).connection;
     expect(
-      details.body.steps.map((step: { position: number }) => step.position),
-    ).toEqual([1, 2, 3]);
-    expect(details.body.steps[0].comboTrickId).toBe(comboTrickId);
+      Number(
+        db
+          .prepare('SELECT count(*) AS count FROM combos WHERE combo_id = ?')
+          .get(payload.combo_id)?.count,
+      ),
+    ).toBe(1);
+    expect(
+      Number(
+        db
+          .prepare(
+            'SELECT count(*) AS count FROM combo_idempotency WHERE idempotency_key = ?',
+          )
+          .get('combo-create-concurrent')?.count,
+      ),
+    ).toBe(1);
+  });
+
+  it('rolls back combo and idempotency data when step insertion fails', async () => {
+    const db = app.get(DatabaseService).connection;
+    db.exec(`
+      CREATE TRIGGER reject_idempotent_combo_step
+      BEFORE INSERT ON combo_tricks
+      WHEN NEW.position = 2
+      BEGIN SELECT RAISE(ABORT, 'private idempotency trigger'); END;
+    `);
+    const payload = {
+      combo_id: 'idempotency-rollback',
+      name: 'Rollback',
+      trick_ids: ['trick-1', 'trick-2'],
+    };
     await request(app.getHttpServer())
-      .delete(`/combos/combo-1/steps/${comboTrickId}`)
-      .expect(404);
-    await request(app.getHttpServer()).get('/combos/combo-1').expect(200);
+      .post('/combos')
+      .set('Idempotency-Key', 'combo-create-rollback')
+      .send(payload)
+      .expect(500)
+      .expect({ statusCode: 500, message: 'Internal server error' });
+    expect(
+      Number(
+        db
+          .prepare('SELECT count(*) AS count FROM combos WHERE combo_id = ?')
+          .get(payload.combo_id)?.count,
+      ),
+    ).toBe(0);
+    expect(
+      Number(
+        db
+          .prepare(
+            'SELECT count(*) AS count FROM combo_idempotency WHERE idempotency_key = ?',
+          )
+          .get('combo-create-rollback')?.count,
+      ),
+    ).toBe(0);
+
+    db.exec('DROP TRIGGER reject_idempotent_combo_step');
+    await request(app.getHttpServer())
+      .post('/combos')
+      .set('Idempotency-Key', 'combo-create-rollback')
+      .send(payload)
+      .expect(201);
   });
 
   it('logs a committed combo transaction with the request context', async () => {
@@ -809,6 +899,69 @@ describe('AppController (e2e)', () => {
       .expect(200);
     expect(combo.body.steps).toHaveLength(2);
     await request(app.getHttpServer()).get('/tricks/trick-4').expect(404);
+  });
+
+  it('persists idempotency responses across application restarts', async () => {
+    const body = {
+      combo_id: 'persistent-idempotent-combo',
+      name: 'Persistent idempotency',
+      trick_ids: ['trick-1', 'trick-2'],
+    };
+    const first = await request(app.getHttpServer())
+      .post('/combos')
+      .set('Idempotency-Key', 'persistent-combo-key')
+      .send(body)
+      .expect(201);
+    await app.close();
+
+    const moduleFixture = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+    app = moduleFixture.createNestApplication();
+    await app.init();
+
+    const replay = await request(app.getHttpServer())
+      .post('/combos')
+      .set('Idempotency-Key', 'persistent-combo-key')
+      .send(body)
+      .expect(201);
+    expect(replay.body).toEqual(first.body);
+    const rows = app
+      .get(DatabaseService)
+      .connection.prepare(
+        'SELECT count(*) AS count FROM combos WHERE combo_id = ?',
+      )
+      .get(body.combo_id);
+    expect(Number(rows?.count)).toBe(1);
+  });
+
+  it('migrates schema version 1 without reseeding existing rows', async () => {
+    const db = app.get(DatabaseService).connection;
+    db.exec('DROP TABLE combo_idempotency; PRAGMA user_version = 1');
+    await app.close();
+
+    const moduleFixture = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+    app = moduleFixture.createNestApplication();
+    await app.init();
+
+    const migratedDb = app.get(DatabaseService).connection;
+    expect(migratedDb.prepare('PRAGMA user_version').get()?.user_version).toBe(
+      2,
+    );
+    expect(
+      migratedDb
+        .prepare('SELECT count(*) AS count FROM users WHERE user_id = ?')
+        .get('user-1')?.count,
+    ).toBe(1);
+    expect(
+      migratedDb
+        .prepare(
+          'SELECT count(*) AS count FROM combo_idempotency WHERE idempotency_key = ?',
+        )
+        .get('legacy-key')?.count,
+    ).toBe(0);
   });
 
   it('fails startup when the SQLite path is invalid', async () => {

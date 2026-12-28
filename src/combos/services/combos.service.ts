@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
@@ -10,7 +11,74 @@ import type { Trick } from '../../tricks/entities/trick.entity.js';
 import { TricksService } from '../../tricks/services/tricks.service.js';
 import type { Combo } from '../entities/combo.entity.js';
 import type { ComboTrick } from '../entities/combo-trick.entity.js';
-import { CombosRepository } from '../repositories/combos.repository.js';
+import {
+  type ComboIdempotencyInput,
+  CombosRepository,
+} from '../repositories/combos.repository.js';
+
+export interface ComboIdempotencyRequest {
+  key: string;
+  body: unknown;
+}
+
+type ComboResponse = {
+  combo: Combo;
+  steps: Array<ComboTrick & { trick: Trick }>;
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function stableSerialize(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map(stableSerialize).join(',')}]`;
+  }
+  if (isRecord(value)) {
+    const entries = Object.keys(value)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${stableSerialize(value[key])}`);
+    return `{${entries.join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+function isComboResponse(value: unknown): value is ComboResponse {
+  if (
+    !isRecord(value) ||
+    !isRecord(value.combo) ||
+    !Array.isArray(value.steps)
+  ) {
+    return false;
+  }
+  if (
+    typeof value.combo.comboId !== 'string' ||
+    typeof value.combo.name !== 'string'
+  ) {
+    return false;
+  }
+  return value.steps.every(
+    (step) =>
+      isRecord(step) &&
+      typeof step.comboTrickId === 'string' &&
+      typeof step.comboId === 'string' &&
+      typeof step.trickId === 'string' &&
+      typeof step.position === 'number' &&
+      isRecord(step.trick) &&
+      typeof step.trick.trickId === 'string' &&
+      typeof step.trick.name === 'string' &&
+      typeof step.trick.startSlot === 'number' &&
+      typeof step.trick.endSlot === 'number',
+  );
+}
+
+function parseStoredResponse(responseJson: string): ComboResponse {
+  const parsed: unknown = JSON.parse(responseJson);
+  if (!isComboResponse(parsed)) {
+    throw new Error('Stored combo idempotency response is invalid');
+  }
+  return parsed;
+}
 
 @Injectable()
 export class CombosService {
@@ -24,7 +92,33 @@ export class CombosService {
     comboId: string,
     name: string,
     trickIds: string[],
-  ): Promise<{ combo: Combo; steps: Array<ComboTrick & { trick: Trick }> }> {
+    idempotency?: ComboIdempotencyRequest,
+  ): Promise<ComboResponse> {
+    let idempotencyInput: ComboIdempotencyInput | undefined;
+    if (idempotency) {
+      const key = idempotency.key.trim();
+      if (!key) {
+        throw new BadRequestException('Idempotency-Key must not be empty');
+      }
+      const requestHash = createHash('sha256')
+        .update(stableSerialize(idempotency.body))
+        .digest('hex');
+      const existing = await this.repository.findIdempotencyRecord(key);
+      if (existing) {
+        if (existing.requestHash !== requestHash) {
+          throw new ConflictException(
+            'Idempotency key already used with a different request',
+          );
+        }
+        return parseStoredResponse(existing.responseJson);
+      }
+      idempotencyInput = {
+        key,
+        requestHash,
+        responseJson: '',
+      };
+    }
+
     if (
       typeof comboId !== 'string' ||
       typeof name !== 'string' ||
@@ -44,6 +138,41 @@ export class CombosService {
 
     const tricks = await this.tricksService.findByIds(trickIds);
     const tricksById = new Map(tricks.map((trick) => [trick.trickId, trick]));
+
+    if (idempotencyInput) {
+      const response: ComboResponse = {
+        combo: { comboId, name },
+        steps: trickIds.map((trickId, index) => {
+          const trick = tricksById.get(trickId);
+          if (!trick) throw new NotFoundException('Trick not found');
+          return {
+            comboTrickId: `combo-trick-${comboId}-${index + 1}`,
+            comboId,
+            trickId,
+            position: index + 1,
+            trick,
+          };
+        }),
+      };
+      idempotencyInput.responseJson = JSON.stringify(response);
+      try {
+        const responseJson = await this.logger.operation(
+          'CombosService.create',
+          () =>
+            this.repository.createIdempotent(
+              { comboId, name },
+              trickIds.map((trickId, index) => ({
+                trickId,
+                position: index + 1,
+              })),
+              idempotencyInput,
+            ),
+        );
+        return parseStoredResponse(responseJson);
+      } catch (error) {
+        throwStorageException(error);
+      }
+    }
 
     let combo: Combo;
     try {
@@ -76,6 +205,7 @@ export class CombosService {
     comboId: string,
     name: string,
     steps: Array<{ trick_id?: string; trickId?: string; position?: number }>,
+    idempotency?: ComboIdempotencyRequest,
   ): Promise<{ combo: Combo; steps: Array<ComboTrick & { trick: Trick }> }> {
     if (
       !Array.isArray(steps) ||
@@ -123,7 +253,7 @@ export class CombosService {
       (step) => step.trick_id ?? step.trickId ?? '',
     );
 
-    return this.create(comboId, name, trickIds);
+    return this.create(comboId, name, trickIds, idempotency);
   }
 
   async addStep(

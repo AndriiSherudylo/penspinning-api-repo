@@ -14,9 +14,9 @@ API також має `GET /`, який повертає `Hello World!`, і `GET
 | --- | --- |
 | `POST /users`, `GET /users/:userId`, `PATCH /users/:userId`, `DELETE /users/:userId`, `GET /users/:userId/exists` | Повний CRUD користувачів і перевірка існування |
 | `POST /tricks`, `GET /tricks`, `GET /tricks/:trickId`, `PATCH /tricks/:trickId`, `DELETE /tricks/:trickId` | Повний CRUD каталогу трюків |
-| `POST /users/:userId/tricks`, `GET /users/:userId/tricks`, `GET/PATCH/DELETE /users/:userId/tricks/:trickId` | Вкладений CRUD прогресу за парою користувача й трюку |
+| `POST /users/:userId/tricks`, `GET /users/:userId/tricks`, `GET/PATCH/DELETE /users/:userId/tricks/:trickId` | Вкладений CRUD прогресу користувача за трюком |
 | `GET/PATCH/DELETE /users/:userId/user-tricks/:userTrickId` | Читання, оновлення й видалення прогресу з перевіркою належності користувачу |
-| `POST /tricks/:trickId/progress`, `PATCH /tricks/progress/:userTrickId`, `PATCH /tricks/progress`, `GET /tricks/users/:userId/progress` | Legacy-маршрути створення, оновлення й перегляду прогресу |
+| `POST /tricks/:trickId/progress`, `PATCH /tricks/progress/:userTrickId`, `PATCH /tricks/progress`, `GET /tricks/users/:userId/progress` | Додаткові маршрути для сумісності |
 | `POST /combos`, `GET /combos`, `GET /combos/:comboId`, `DELETE /combos/:comboId`, `POST /combos/:comboId/steps`, `PATCH /combos/:comboId/steps/:comboTrickId` | Керування комбінаціями та їхніми кроками; окреме видалення кроку не підтримується |
 | `POST /combo-generator` | Генерація ланцюжка або його збереження як комбінації |
 
@@ -54,6 +54,8 @@ npm run start:dev
 ```
 
 Під час першого створення схеми додаються демонстраційні користувачі, трюки та комбінація. При наступних запусках дані зберігаються і не відновлюються автоматично. Видалення трюку, який використовується в комбінації, відхиляється з `409 Conflict`; для інших трюків пов'язані записи прогресу видаляються разом із трюком.
+
+`POST /combos` підтримує необов'язковий заголовок `Idempotency-Key`. Повторний запит із тим самим ключем і тілом повертає збережену відповідь; повторне використання ключа з іншим тілом повертає `409 Conflict`.
 
 Перевірте тестовий маршрут:
 

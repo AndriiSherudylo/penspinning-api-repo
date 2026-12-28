@@ -4,6 +4,14 @@ import { Injectable, type OnModuleDestroy } from '@nestjs/common';
 import { BusinessProcessContextStore } from '../common/context/business-process-context.js';
 import { CommonLoggerService } from '../common/services/common-logger.service.js';
 
+const createComboIdempotencyTable = `
+  CREATE TABLE combo_idempotency (
+    idempotency_key TEXT PRIMARY KEY NOT NULL,
+    request_hash TEXT NOT NULL,
+    response_json TEXT NOT NULL CHECK (json_valid(response_json))
+  )
+`;
+
 @Injectable()
 export class DatabaseService implements OnModuleDestroy {
   readonly connection: DatabaseSync;
@@ -149,7 +157,10 @@ export class DatabaseService implements OnModuleDestroy {
             ('combo-trick-1', 'combo-1', 'trick-1', 1),
             ('combo-trick-2', 'combo-1', 'trick-2', 2);
         `);
-      } else if (version !== 1) {
+        connection.exec(createComboIdempotencyTable);
+      } else if (version === 1) {
+        connection.exec(createComboIdempotencyTable);
+      } else if (version !== 2) {
         throw new Error('Unsupported SQLite schema version');
       }
 
@@ -159,10 +170,11 @@ export class DatabaseService implements OnModuleDestroy {
         'SELECT user_trick_id, user_id, trick_id, status FROM user_tricks LIMIT 0',
         'SELECT combo_id, name FROM combos LIMIT 0',
         'SELECT combo_trick_id, combo_id, trick_id, position FROM combo_tricks LIMIT 0',
+        'SELECT idempotency_key, request_hash, response_json FROM combo_idempotency LIMIT 0',
       ]) {
         connection.prepare(sql);
       }
-      connection.exec('PRAGMA user_version = 1');
+      connection.exec('PRAGMA user_version = 2');
     });
   }
 }

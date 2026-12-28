@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Headers,
   Param,
   Patch,
   Post,
@@ -12,33 +13,43 @@ import type { Combo } from '../entities/combo.entity.js';
 import type { ComboTrick } from '../entities/combo-trick.entity.js';
 import { CombosService } from '../services/combos.service.js';
 
+type ComboCreateBody = {
+  combo_id?: string;
+  comboId?: string;
+  name?: string;
+  trick_ids?: string[];
+  trickIds?: string[];
+  steps?: Array<{ trick_id?: string; trickId?: string; position?: number }>;
+};
+
 @Controller('combos')
 export class CombosController {
   constructor(private readonly combosService: CombosService) {}
 
   @Post()
   create(
-    @Body()
-    body: {
-      combo_id?: string;
-      comboId?: string;
-      name?: string;
-      trick_ids?: string[];
-      trickIds?: string[];
-      steps?: Array<{ trick_id?: string; trickId?: string; position?: number }>;
-    },
+    @Body() body: ComboCreateBody,
+    @Headers('idempotency-key') idempotencyKey?: string,
   ): Promise<{ combo: Combo; steps: Array<ComboTrick & { trick: Trick }> }> {
     const comboId = body.combo_id ?? body.comboId ?? '';
     const name = body.name ?? '';
+    const idempotency =
+      idempotencyKey === undefined ? undefined : { key: idempotencyKey, body };
 
     if (body.steps !== undefined) {
-      return this.combosService.createSteps(comboId, name, body.steps);
+      return this.combosService.createSteps(
+        comboId,
+        name,
+        body.steps,
+        idempotency,
+      );
     }
 
     return this.combosService.create(
       comboId,
       name,
       body.trick_ids ?? body.trickIds ?? [],
+      idempotency,
     );
   }
 
