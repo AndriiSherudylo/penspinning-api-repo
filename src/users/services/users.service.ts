@@ -46,6 +46,12 @@ export class UsersService {
     return user;
   }
 
+  async delete(userId: string): Promise<void> {
+    if (!(await this.repository.delete(userId))) {
+      throw new NotFoundException('User not found');
+    }
+  }
+
   exists(userId: string): Promise<boolean> {
     return this.repository.exists(userId);
   }

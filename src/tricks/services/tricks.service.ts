@@ -65,6 +65,40 @@ export class TricksService {
     return trick;
   }
 
+  async update(
+    trickId: string,
+    name: string | undefined,
+    startSlot: number | undefined,
+    endSlot: number | undefined,
+  ): Promise<Trick> {
+    const current = await this.findById(trickId);
+    const updatedName = name ?? current.name;
+    const updatedStartSlot = startSlot ?? current.startSlot;
+    const updatedEndSlot = endSlot ?? current.endSlot;
+    if (typeof updatedName !== 'string' || !updatedName.trim()) {
+      throw new BadRequestException('Name is required');
+    }
+    if (
+      !this.isValidSlot(updatedStartSlot) ||
+      !this.isValidSlot(updatedEndSlot)
+    ) {
+      throw new BadRequestException('Invalid trick slot');
+    }
+
+    let updated: Trick | null;
+    try {
+      updated = await this.repository.update(trickId, {
+        name: updatedName,
+        startSlot: updatedStartSlot as TrickSlot,
+        endSlot: updatedEndSlot as TrickSlot,
+      });
+    } catch (error) {
+      throwStorageException(error);
+    }
+    if (!updated) throw new NotFoundException('Trick not found');
+    return updated;
+  }
+
   async findByIds(trickIds: string[]): Promise<Trick[]> {
     return this.logger.operation('TricksService.findByIds', async () => {
       const uniqueIds = [...new Set(trickIds)];
@@ -157,6 +191,134 @@ export class TricksService {
         return { ...item, trick };
       });
     });
+  }
+
+  async getProgressByPair(
+    userId: string,
+    trickId: string,
+  ): Promise<UserTrick & { trick: Trick }> {
+    return this.logger.operation(
+      'TricksService.getProgressByPair',
+      async () => {
+        if (!(await this.usersService.exists(userId))) {
+          throw new NotFoundException('User not found');
+        }
+        const progress = await this.repository.findUserTrickByPair(
+          userId,
+          trickId,
+        );
+        if (!progress) {
+          throw new NotFoundException('User trick progress not found');
+        }
+        return { ...progress, trick: await this.findById(trickId) };
+      },
+    );
+  }
+
+  async getProgressByIdForUser(
+    userId: string,
+    userTrickId: string,
+  ): Promise<UserTrick & { trick: Trick }> {
+    return this.logger.operation(
+      'TricksService.getProgressByIdForUser',
+      async () => {
+        if (!(await this.usersService.exists(userId))) {
+          throw new NotFoundException('User not found');
+        }
+        const progress = await this.repository.findUserTrickById(userTrickId);
+        if (!progress || progress.userId !== userId) {
+          throw new NotFoundException('User trick progress not found');
+        }
+        return { ...progress, trick: await this.findById(progress.trickId) };
+      },
+    );
+  }
+
+  async updateProgressForUserByPair(
+    userId: string,
+    trickId: string,
+    status: string,
+  ): Promise<UserTrick> {
+    return this.logger.operation(
+      'TricksService.updateProgressForUserByPair',
+      async () => {
+        if (!(await this.usersService.exists(userId))) {
+          throw new NotFoundException('User not found');
+        }
+        const progress = await this.repository.updateUserTrickStatusByPair(
+          userId,
+          trickId,
+          this.parseStatus(status),
+        );
+        if (!progress) {
+          throw new NotFoundException('User trick progress not found');
+        }
+        return progress;
+      },
+    );
+  }
+
+  async updateProgressForUserById(
+    userId: string,
+    userTrickId: string,
+    status: string,
+  ): Promise<UserTrick> {
+    return this.logger.operation(
+      'TricksService.updateProgressForUserById',
+      async () => {
+        if (!(await this.usersService.exists(userId))) {
+          throw new NotFoundException('User not found');
+        }
+        const progress = await this.repository.updateUserTrickStatusForUser(
+          userId,
+          userTrickId,
+          this.parseStatus(status),
+        );
+        if (!progress) {
+          throw new NotFoundException('User trick progress not found');
+        }
+        return progress;
+      },
+    );
+  }
+
+  async deleteProgressForUserByPair(
+    userId: string,
+    trickId: string,
+  ): Promise<void> {
+    return this.logger.operation(
+      'TricksService.deleteProgressForUserByPair',
+      async () => {
+        if (!(await this.usersService.exists(userId))) {
+          throw new NotFoundException('User not found');
+        }
+        if (!(await this.repository.deleteUserTrickByPair(userId, trickId))) {
+          throw new NotFoundException('User trick progress not found');
+        }
+      },
+    );
+  }
+
+  async deleteProgressForUserById(
+    userId: string,
+    userTrickId: string,
+  ): Promise<void> {
+    return this.logger.operation(
+      'TricksService.deleteProgressForUserById',
+      async () => {
+        if (!(await this.usersService.exists(userId))) {
+          throw new NotFoundException('User not found');
+        }
+        if (
+          !(await this.repository.deleteUserTrickByIdForUser(
+            userId,
+            userTrickId,
+          ))
+        ) {
+          throw new NotFoundException('User trick progress not found');
+        }
+      },
+    );
   }
 
   private parseStatus(status: string): TrickLearningStatus {

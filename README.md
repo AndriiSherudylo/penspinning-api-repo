@@ -12,10 +12,12 @@ API також має `GET /`, який повертає `Hello World!`, і `GET
 
 | Метод і маршрут | Призначення |
 | --- | --- |
-| `POST /users`, `GET /users/:userId`, `PATCH /users/:userId`, `GET /users/:userId/exists` | Створення, перегляд, оновлення й перевірка користувачів |
-| `POST /tricks`, `GET /tricks`, `GET /tricks/:trickId`, `DELETE /tricks/:trickId` | Ведення каталогу трюків |
-| `POST /tricks/:trickId/progress`, `PATCH /tricks/progress/:userTrickId`, `PATCH /tricks/progress`, `GET /tricks/users/:userId/progress` | Створення й оновлення прогресу та перегляд прогресу користувача |
-| `POST /combos`, `GET /combos`, `GET /combos/:comboId`, `DELETE /combos/:comboId` | Створення, перегляд і видалення комбінацій із кроками |
+| `POST /users`, `GET /users/:userId`, `PATCH /users/:userId`, `DELETE /users/:userId`, `GET /users/:userId/exists` | Повний CRUD користувачів і перевірка існування |
+| `POST /tricks`, `GET /tricks`, `GET /tricks/:trickId`, `PATCH /tricks/:trickId`, `DELETE /tricks/:trickId` | Повний CRUD каталогу трюків |
+| `POST /users/:userId/tricks`, `GET /users/:userId/tricks`, `GET/PATCH/DELETE /users/:userId/tricks/:trickId` | Вкладений CRUD прогресу користувача за трюком |
+| `GET/PATCH/DELETE /users/:userId/user-tricks/:userTrickId` | Читання, оновлення й видалення прогресу з перевіркою належності користувачу |
+| `POST /tricks/:trickId/progress`, `PATCH /tricks/progress/:userTrickId`, `PATCH /tricks/progress`, `GET /tricks/users/:userId/progress` | Додаткові маршрути для сумісності |
+| `POST /combos`, `GET /combos`, `GET /combos/:comboId`, `DELETE /combos/:comboId`, `POST /combos/:comboId/steps`, `PATCH /combos/:comboId/steps/:comboTrickId` | Керування комбінаціями та їхніми кроками; окреме видалення кроку не підтримується |
 | `POST /combo-generator` | Генерація ланцюжка або його збереження як комбінації |
 
 ## Технології
@@ -53,6 +55,8 @@ npm run start:dev
 
 Під час першого створення схеми додаються демонстраційні користувачі, трюки та комбінація. При наступних запусках дані зберігаються і не відновлюються автоматично. Видалення трюку, який використовується в комбінації, відхиляється з `409 Conflict`; для інших трюків пов'язані записи прогресу видаляються разом із трюком.
 
+`POST /combos` підтримує необов'язковий заголовок `Idempotency-Key`. Повторний запит із тим самим ключем і тілом повертає збережену відповідь; повторне використання ключа з іншим тілом повертає `409 Conflict`.
+
 Перевірте тестовий маршрут:
 
 ```sh
@@ -74,7 +78,7 @@ curl http://localhost:3000/version
 | `npm run format:check` | Перевірка форматування без змін файлів |
 | `npm run check` | Перевірка типів і lint |
 | `npm test` | Запуск unit-тестів |
-| `npm run test:e2e` | Запуск e2e-тестів |
+| `npm run test:e2e` | Запуск e2e-тестів; на початку виводиться SHA з `GET /version` |
 | `npm run build` | Збірка NestJS-застосунку |
 | `npm run start:prod` | Запуск зібраного застосунку |
 

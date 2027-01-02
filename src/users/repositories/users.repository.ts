@@ -51,6 +51,16 @@ export class UsersRepository {
     });
   }
 
+  async delete(userId: string): Promise<boolean> {
+    return this.database.execute(
+      'users.delete',
+      () =>
+        this.database.connection
+          .prepare('DELETE FROM users WHERE user_id = ?')
+          .run(userId).changes > 0,
+    );
+  }
+
   async exists(userId: string): Promise<boolean> {
     return this.database.execute('users.exists', () =>
       Boolean(

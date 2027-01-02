@@ -94,4 +94,24 @@ export class TricksController {
   ): Promise<Array<UserTrick & { trick: Trick }>> {
     return this.tricksService.getProgress(userId);
   }
+
+  @Patch(':trickId')
+  update(
+    @Param('trickId') trickId: string,
+    @Body()
+    body: {
+      name?: string;
+      start_slot?: number;
+      startSlot?: number;
+      end_slot?: number;
+      endSlot?: number;
+    },
+  ): Promise<Trick> {
+    return this.tricksService.update(
+      trickId,
+      body.name,
+      body.start_slot ?? body.startSlot,
+      body.end_slot ?? body.endSlot,
+    );
+  }
 }
